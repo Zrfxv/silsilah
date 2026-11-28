@@ -1,0 +1,48 @@
+# Compose untuk produksi (server Linux, akses lewat IP publik via HTTP).
+# Pakai: docker compose -f compose.prod.yaml --env-file .env up -d --build
+# Hanya port aplikasi yang terbuka ke publik. Postgres tidak mempublikasikan port apa pun.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      # Menimpa nilai di .env agar selalu mengarah ke container db
+      DATABASE_URL: postgresql://silsilah:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}@db:5432/silsilah?schema=public
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/login || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: silsilah
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+      POSTGRES_DB: silsilah
+    # Tanpa "ports": hanya bisa dijangkau container lain di jaringan compose.
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U silsilah -d silsilah"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

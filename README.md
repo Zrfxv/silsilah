@@ -53,6 +53,10 @@ docker compose up -d --build      # atau: podman compose up -d --build
 
 Layanan `app` memakai `DATABASE_URL` yang mengarah ke host `db` dan SMTP ke host `mailpit`. Jalankan migrasi dan seed dari host (dengan `DATABASE_URL` ke `localhost:5432`) atau di dalam container `app`.
 
+## Deploy ke server
+
+Panduan lengkap deploy dengan Docker di server lewat IP publik (tanpa domain) ada di [docs/DEPLOY.md](docs/DEPLOY.md). File yang dipakai: `compose.prod.yaml`.
+
 ## Migrasi
 
 Migrasi ada di `prisma/migrations`.
