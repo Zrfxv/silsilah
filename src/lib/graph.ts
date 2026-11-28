@@ -10,6 +10,7 @@ export interface GraphPerson {
   fatherId: string | null;
   motherId: string | null;
   status: PersonStatus;
+  photo?: string | null;
 }
 
 export interface GraphMarriage {
@@ -24,6 +25,8 @@ export interface GraphNode {
   nasab: string;
   gender: "L" | "P";
   status: PersonStatus;
+  /** Photo file name or null. Use photoUrl(id, photo) from photo.ts. */
+  photo: string | null;
   /** Generation relative to the focus person: negative is up, positive is down. */
   level: number;
   isFocus: boolean;
@@ -142,6 +145,7 @@ export function buildGraph(
       nasab: computeNasab(p, p.fatherId ? byId.get(p.fatherId) : null),
       gender: p.gender,
       status: p.status,
+      photo: p.photo ?? null,
       level: levels.get(id) as number,
       isFocus: id === focusId,
     };

@@ -34,7 +34,7 @@ const links = new Map<string, PersonLink>([
 describe("visibleRelated", () => {
   it("reduces a verified relation to id, name and gender only", () => {
     const withSecrets = { ...rel("far"), phone: "0812", notes: "secret" };
-    expect(visibleRelated(member, withSecrets, links)).toEqual({ id: "far", fullName: "Name far", gender: "L" });
+    expect(visibleRelated(member, withSecrets, links)).toEqual({ id: "far", fullName: "Name far", gender: "L", photo: null });
   });
   it("hides an unverified relation from an unrelated member", () => {
     expect(visibleRelated(member, rel("far", { status: "pending" }), links)).toBeNull();
@@ -129,7 +129,7 @@ describe("service level (mocked Prisma)", () => {
     db.person.findMany.mockResolvedValue([{ id: "me", fatherId: "dad", motherId: null }, { id: "far", fatherId: null, motherId: null }]);
     const d = await getPersonDetail(member, "far");
     expect(d?.father).toBeNull();
-    expect(d?.mother).toEqual({ id: "mom", fullName: "Name mom", gender: "L" });
+    expect(d?.mother).toEqual({ id: "mom", fullName: "Name mom", gender: "L", photo: null });
     expect(d?.children.map((c) => c.id)).toEqual(["kid"]);
     expect(d?.person.phone ?? null).toBeNull();
   });

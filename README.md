@@ -11,6 +11,7 @@ Aplikasi silsilah keluarga berbahasa Indonesia. Dibangun dengan Next.js (App Rou
 - Peran: superadmin, admin keluarga, dan anggota.
 - Superadmin: membuat keluarga, menetapkan admin keluarga, menggabungkan data duplikat, dan melihat log audit (`/admin`, `/admin/audit`).
 - Admin keluarga: menginput kerabat dan memverifikasi data dalam keluarganya (`/keluarga`).
+- Foto untuk setiap orang (JPEG, PNG, atau WebP, maks 5 MB). Lihat bagian Foto di bawah.
 - Tidak ada registrasi publik. Akun dibuat saat orang ditambahkan dengan email, lalu pemilik akun menerima email untuk mengatur password.
 
 ## Variabel lingkungan
@@ -29,6 +30,17 @@ Salin `.env.example` menjadi `.env`.
 | `MAIL_FROM` | Alamat pengirim |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Pengaturan SMTP (Mailpit saat dev) |
 | `RESEND_API_KEY` | Kunci API bila memakai Resend |
+| `UPLOAD_DIR` | Direktori foto orang. Bawaan `./uploads` saat dev dan `/app/uploads` di Docker (volume `uploads-data`) |
+
+## Foto
+
+- Unggah lewat `POST /api/persons/<id>/photo` (multipart, field `photo`), hapus lewat `DELETE`, tampilkan lewat `GET`. Semuanya memerlukan login. Foto tidak disajikan sebagai berkas statis publik.
+- Hak mengubah foto sama dengan hak mengubah data orang itu. Orang yang tidak boleh melihat datanya juga tidak bisa melihat fotonya.
+- Isi berkas dicek lewat magic bytes: hanya JPEG, PNG, dan WebP. SVG, GIF, dan berkas yang jenisnya tidak cocok ditolak. Batas 5 MB.
+- Nama berkas acak, disimpan di `UPLOAD_DIR`. Foto lama dihapus saat diganti, dihapus, atau orangnya dihapus atau digabung.
+- Mengubah foto orang yang sudah terverifikasi mengembalikannya ke antrean verifikasi, dan dicatat di log audit (`person.photo.add`, `person.photo.replace`, `person.photo.remove`).
+- Foto disimpan apa adanya setelah validasi (tidak diubah ukuran dan metadata EXIF tidak dibuang). Minta pengguna memakai foto tanpa data lokasi bila perlu.
+- Di Docker, folder ini adalah volume `uploads-data`. Sertakan dalam backup (lihat `docs/DEPLOY.md`).
 
 ## Menjalankan untuk pengembangan
 

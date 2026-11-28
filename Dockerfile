@@ -25,5 +25,11 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh
+# Foto unggahan disimpan di /app/uploads (volume). Direktori dibuat dan dimiliki user node
+# supaya volume bernama baru mewarisi kepemilikan ini dan app yang non-root bisa menulis.
+ENV UPLOAD_DIR=/app/uploads
+RUN mkdir -p /app/uploads /app/.next/cache && chown -R node:node /app/uploads /app/.next/cache
+VOLUME ["/app/uploads"]
+USER node
 EXPOSE 3000
 CMD ["./docker-entrypoint.sh"]

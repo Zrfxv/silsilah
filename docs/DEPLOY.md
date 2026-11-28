@@ -135,6 +135,14 @@ ss -tlnp | grep -E '3000|5432'                         # 3000 terbuka, 5432 tida
 
 Dari komputer Anda: buka `http://IP_PUBLIK:3000`, login dengan superadmin, tambah satu orang dengan email, lalu pastikan email atur kata sandi tiba dan tautannya memakai IP publik. Buka juga satu halaman bagan (`/bagan/<id>`) karena query rekursifnya baru teruji di PostgreSQL nyata saat ini.
 
+Cek foto: unggah satu foto pada sebuah orang, lalu jalankan:
+```
+docker compose -f compose.prod.yaml exec app ls -l /app/uploads   # berkas milik node, nama acak
+docker compose -f compose.prod.yaml exec app id                   # uid=1000(node)
+docker volume ls | grep uploads-data
+curl -I http://localhost:3000/api/persons/ID/photo                # 401 tanpa login
+```
+
 Dari luar server, `nc -zv IP_PUBLIK 5432` harus gagal.
 
 ## 9. Update versi
@@ -150,7 +158,7 @@ Migrasi baru dijalankan otomatis saat container start. Lakukan backup (bagian 10
 
 ## 10. Backup dan restore
 
-Data tersimpan di volume Docker `db-data` (persisten, tidak hilang saat container dibuat ulang). Hindari `docker compose down -v` karena menghapus volume.
+Data tersimpan di dua volume Docker: `db-data` (database) dan `uploads-data` (foto orang di `/app/uploads`). Keduanya persisten dan tidak hilang saat container dibuat ulang. Backup keduanya bersamaan agar foto sesuai dengan database. Nama lengkap volume diawali nama folder proyek (misal `silsilah_uploads-data`, cek dengan `docker volume ls`). Hindari `docker compose down -v` karena menghapus volume.
 
 Backup:
 ```
@@ -162,6 +170,20 @@ Backup harian lewat cron (`crontab -e`, sesuaikan path):
 ```
 0 2 * * * cd /home/USER/silsilah && docker compose -f compose.prod.yaml exec -T db pg_dump -U silsilah -d silsilah -Fc > /home/USER/backup/silsilah-$(date +\%F).dump && find /home/USER/backup -name 'silsilah-*.dump' -mtime +14 -delete
 ```
+
+Backup foto:
+```
+docker run --rm -v silsilah_uploads-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/uploads-$(date +%F).tgz -C /data .
+```
+
+Restore foto (menimpa isi volume; hentikan app dulu):
+```
+docker compose -f compose.prod.yaml stop app
+docker run --rm -v silsilah_uploads-data:/data -v "$PWD":/backup alpine sh -c "rm -rf /data/* && tar xzf /backup/uploads-2025-01-01.tgz -C /data && chown -R 1000:1000 /data"
+docker compose -f compose.prod.yaml start app
+```
+
+App berjalan sebagai user `node` (uid 1000). Volume bernama baru mewarisi kepemilikan dari image sehingga langsung bisa ditulis. Bila memakai bind mount (`./uploads:/app/uploads`), jalankan `sudo chown -R 1000:1000 ./uploads` sekali. Volume lama dari versi sebelumnya yang dimiliki root perlu perintah `chown` yang sama.
 
 Simpan salinan di luar server (misal `scp` atau `rclone`). Backup di server yang sama tidak melindungi dari kerusakan disk.
 

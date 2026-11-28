@@ -13,6 +13,8 @@ services:
       NODE_ENV: production
       # Menimpa nilai di .env agar selalu mengarah ke container db
       DATABASE_URL: postgresql://silsilah:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}@db:5432/silsilah?schema=public
+    volumes:
+      - uploads-data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -46,3 +48,4 @@ services:
 
 volumes:
   db-data:
+  uploads-data:

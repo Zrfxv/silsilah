@@ -20,6 +20,8 @@ import {
 } from "@/lib/policy";
 import type { createPersonSchema, marriageSchema, updatePersonSchema } from "@/lib/schemas";
 import { relatedSelect, visibleRelated } from "@/lib/visibility";
+import { deletePhotoFile } from "@/lib/photo-store";
+import { uploadDir } from "@/lib/photo";
 import { ServiceError, audit, loadLinks } from "./common";
 
 type PersonInput = z.output<typeof createPersonSchema>;
@@ -31,7 +33,7 @@ async function assertFamilyExists(familyId: string | null | undefined) {
 }
 
 /** Marks an existing record as changed by the actor: records the editor and re-queues verified data. */
-async function markEdited(tx: Prisma.TransactionClient, actor: Actor, person: Person, extra: Prisma.PersonUncheckedUpdateInput = {}) {
+export async function markEdited(tx: Prisma.TransactionClient, actor: Actor, person: Person, extra: Prisma.PersonUncheckedUpdateInput = {}) {
   const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
   const requeued = status !== person.status && status === "pending";
   const recordEdit = status === "pending";
@@ -253,6 +255,7 @@ export async function deletePerson(actor: Actor, id: string) {
   const person = await getPerson(id);
   if (!canDeletePerson(actor, person)) throw new ServiceError(403, "Tidak boleh menghapus data ini");
   await prisma.person.delete({ where: { id } });
+  await deletePhotoFile(uploadDir(), person.photo);
   await audit(actor, "person.delete", "Person", id, { fullName: person.fullName });
   return { ok: true };
 }

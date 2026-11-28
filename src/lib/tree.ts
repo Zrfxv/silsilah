@@ -45,7 +45,7 @@ export async function getFamilyGraph(
   const spouseIds = marriages.flatMap((m) => [m.husbandId, m.wifeId]);
   const people = await prisma.person.findMany({
     where: { id: { in: [...new Set([...ids, ...spouseIds])] } },
-    select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true, familyId: true, createdBy: true, updatedBy: true },
+    select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true, photo: true, familyId: true, createdBy: true, updatedBy: true },
   });
   // Father records are needed for nasab labels even when outside the depth window.
   const known = new Set(people.map((p) => p.id));
@@ -53,7 +53,7 @@ export async function getFamilyGraph(
   const extra: (GraphPerson & VisibilityFields)[] = missingFathers.length
     ? await prisma.person.findMany({
         where: { id: { in: missingFathers } },
-        select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true, familyId: true, createdBy: true, updatedBy: true },
+        select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true, photo: true, familyId: true, createdBy: true, updatedBy: true },
       })
     : [];
   // Unverified people the actor may not view are anonymized before the graph is built.

@@ -7,12 +7,15 @@ export interface VisibilityFields {
   createdBy: string | null;
   updatedBy?: string | null;
   status: PersonStatus;
+  photo?: string | null;
 }
 
 export interface RelatedPerson {
   id: string;
   fullName: string;
   gender: "L" | "P";
+  /** The photo file name, so avatars know whether to request /api/persons/<id>/photo. */
+  photo?: string | null;
 }
 
 /** Prisma select that carries everything `visibleRelated` needs and nothing sensitive. */
@@ -24,6 +27,7 @@ export const relatedSelect = {
   createdBy: true,
   updatedBy: true,
   status: true,
+  photo: true,
 } as const;
 
 /**
@@ -37,7 +41,7 @@ export function visibleRelated(
 ): RelatedPerson | null {
   if (!rel) return null;
   if (!canViewPerson(actor, rel, kinshipOf(actor.personId, rel.id, links))) return null;
-  return { id: rel.id, fullName: rel.fullName, gender: rel.gender };
+  return { id: rel.id, fullName: rel.fullName, gender: rel.gender, photo: rel.photo ?? null };
 }
 
 export const HIDDEN_NAME = "";
@@ -52,6 +56,6 @@ export function maskGraphPeople<T extends VisibilityFields & { fullName: string 
   links: Map<string, PersonLink>,
 ): T[] {
   return people.map((p) =>
-    canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)) ? p : { ...p, fullName: HIDDEN_NAME },
+    canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)) ? p : { ...p, fullName: HIDDEN_NAME, photo: null },
   );
 }

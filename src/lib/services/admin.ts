@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { wouldCreateCycleIn } from "@/lib/cycle";
 import { findParentConflict } from "@/lib/merge";
 import type { Actor } from "@/lib/policy";
+import { uploadDir } from "@/lib/photo";
+import { deletePhotoFile } from "@/lib/photo-store";
 import { ServiceError, audit, loadLinks } from "./common";
 
 export const familySchema = z.object({ name: z.string().trim().min(1, "Nama keluarga wajib diisi").max(200) });
@@ -118,10 +120,13 @@ export async function mergePersons(actor: Actor, input: z.output<typeof mergeSch
         deathDate: keep.deathDate ?? drop.deathDate,
         phone: keep.phone ?? drop.phone,
         notes: keep.notes ?? drop.notes,
+        photo: keep.photo ?? drop.photo,
       },
     });
     await tx.person.delete({ where: { id: dropId } });
   });
+  // The kept photo wins; the duplicate's file is removed unless it was adopted.
+  if (drop.photo && keep.photo) await deletePhotoFile(uploadDir(), drop.photo);
   await audit(actor, "person.merge", "Person", keepId, { dropId, dropName: drop.fullName, keepName: keep.fullName });
   return { ok: true, keepId };
 }

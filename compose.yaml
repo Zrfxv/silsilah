@@ -10,6 +10,8 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       APP_URL: http://localhost:3000
+    volumes:
+      - uploads-data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -40,3 +42,4 @@ services:
 
 volumes:
   db-data:
+  uploads-data:
