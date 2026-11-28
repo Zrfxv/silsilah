@@ -1,0 +1,102 @@
+// Pure authorization and verification policy. No Prisma access here.
+
+export type Role = "superadmin" | "family_admin" | "member";
+export type PersonStatus = "draft" | "pending" | "verified" | "rejected";
+export type Kin = "self" | "parent" | "grandparent" | "sibling" | "child" | "other";
+export type RelationType = "parent" | "sibling" | "child" | "spouse";
+
+export interface Actor {
+  userId: string;
+  personId: string;
+  role: Role;
+  adminFamilyIds: string[];
+}
+
+export interface PersonLink {
+  id: string;
+  fatherId: string | null;
+  motherId: string | null;
+}
+
+function parentsOf(p: PersonLink | undefined): string[] {
+  if (!p) return [];
+  return [p.fatherId, p.motherId].filter((x): x is string => !!x);
+}
+
+/** Kinship of `targetId` relative to the actor's person. */
+export function kinshipOf(actorPersonId: string, targetId: string, people: Map<string, PersonLink>): Kin {
+  if (actorPersonId === targetId) return "self";
+  const actor = people.get(actorPersonId);
+  const target = people.get(targetId);
+  if (!actor || !target) return "other";
+  const actorParents = parentsOf(actor);
+  if (actorParents.includes(targetId)) return "parent";
+  if (parentsOf(target).includes(actorPersonId)) return "child";
+  const targetParents = parentsOf(target);
+  if (targetParents.some((id) => actorParents.includes(id))) return "sibling";
+  for (const pid of actorParents) {
+    if (parentsOf(people.get(pid)).includes(targetId)) return "grandparent";
+  }
+  return "other";
+}
+
+export function isFamilyAdminOf(actor: Actor, familyId: string | null | undefined): boolean {
+  return actor.role === "family_admin" && !!familyId && actor.adminFamilyIds.includes(familyId);
+}
+
+function hasFullAccess(actor: Actor, familyId: string | null | undefined): boolean {
+  return actor.role === "superadmin" || isFamilyAdminOf(actor, familyId);
+}
+
+/**
+ * Whether the actor may add a relation of `relation` to an anchor person.
+ * Members: parents, grandparents (parent of a parent), siblings, children of themselves only.
+ * Spouse (marriage) is reserved for admins.
+ */
+export function canAddRelation(
+  actor: Actor,
+  anchor: { familyId: string | null },
+  anchorKin: Kin,
+  relation: RelationType,
+): boolean {
+  if (hasFullAccess(actor, anchor.familyId)) return true;
+  if (actor.role !== "member") return false;
+  if (anchorKin === "self") return relation === "parent" || relation === "sibling" || relation === "child";
+  if (anchorKin === "parent") return relation === "parent";
+  return false;
+}
+
+export function canEditPerson(
+  actor: Actor,
+  person: { familyId: string | null; createdBy: string | null },
+  kin: Kin,
+): boolean {
+  if (hasFullAccess(actor, person.familyId)) return true;
+  if (person.createdBy === actor.userId) return true;
+  return kin === "self" || kin === "parent" || kin === "child" || kin === "sibling";
+}
+
+export function canDeletePerson(
+  actor: Actor,
+  person: { familyId: string | null; createdBy: string | null; status: PersonStatus },
+): boolean {
+  if (hasFullAccess(actor, person.familyId)) return true;
+  return person.createdBy === actor.userId && person.status !== "verified";
+}
+
+export function canVerify(
+  actor: Actor,
+  person: { familyId: string | null; createdBy: string | null },
+  kin: Kin,
+): boolean {
+  if (actor.role === "superadmin") return true;
+  if (person.createdBy === actor.userId) return false;
+  if (isFamilyAdminOf(actor, person.familyId)) return true;
+  return kin === "parent" || kin === "child" || kin === "sibling";
+}
+
+/** A verified (or rejected) record that is edited goes back to the pending queue. */
+export function statusAfterEdit(status: PersonStatus): PersonStatus {
+  if (status === "verified" || status === "rejected") return "pending";
+  return status;
+}

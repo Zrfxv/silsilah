@@ -6,6 +6,7 @@ export default async function Home() {
     <main style={{ maxWidth: 640, margin: "4rem auto", padding: "0 1rem" }}>
       <h1>Silsilah</h1>
       <p>Masuk sebagai {session?.user?.email} ({session?.role})</p>
+      <p><a href="/orang">Daftar orang</a> | <a href="/verifikasi">Verifikasi</a></p>
       <form
         action={async () => {
           "use server";
