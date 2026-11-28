@@ -1,0 +1,168 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Gender {
+  L
+  P
+}
+
+enum PersonStatus {
+  draft
+  pending
+  verified
+  rejected
+}
+
+enum Role {
+  superadmin
+  family_admin
+  member
+}
+
+enum MarriageStatus {
+  married
+  divorced
+  widowed
+}
+
+enum VerificationAction {
+  submit
+  approve
+  reject
+}
+
+model Family {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  persons Person[]
+  admins  FamilyAdmin[]
+}
+
+model Person {
+  id         String       @id @default(cuid())
+  fullName   String
+  gender     Gender
+  birthDate  DateTime?
+  deathDate  DateTime?
+  phone      String?
+  photo      String?
+  notes      String?
+  fatherId   String?
+  motherId   String?
+  familyId   String?
+  status     PersonStatus @default(draft)
+  createdBy  String?
+  verifiedBy String?
+  verifiedAt DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  father   Person?  @relation("Father", fields: [fatherId], references: [id], onDelete: SetNull)
+  mother   Person?  @relation("Mother", fields: [motherId], references: [id], onDelete: SetNull)
+  family   Family?  @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  fatherOf Person[] @relation("Father")
+  motherOf Person[] @relation("Mother")
+
+  user          User?
+  husbandIn     Marriage[]     @relation("Husband")
+  wifeIn        Marriage[]     @relation("Wife")
+  verifications Verification[]
+
+  @@index([fatherId])
+  @@index([motherId])
+  @@index([familyId])
+  @@index([status])
+}
+
+model User {
+  id              String    @id @default(cuid())
+  personId        String    @unique
+  email           String    @unique
+  passwordHash    String?
+  role            Role      @default(member)
+  emailVerifiedAt DateTime?
+  passwordSetAt   DateTime?
+  createdAt       DateTime  @default(now())
+
+  person       Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+  tokens       PasswordToken[]
+  familyAdmins FamilyAdmin[]
+  auditLogs    AuditLog[]
+}
+
+model PasswordToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Marriage {
+  id        String         @id @default(cuid())
+  husbandId String
+  wifeId    String
+  startDate DateTime?
+  endDate   DateTime?
+  status    MarriageStatus @default(married)
+  createdAt DateTime       @default(now())
+
+  husband Person @relation("Husband", fields: [husbandId], references: [id], onDelete: Cascade)
+  wife    Person @relation("Wife", fields: [wifeId], references: [id], onDelete: Cascade)
+
+  @@index([husbandId])
+  @@index([wifeId])
+}
+
+model FamilyAdmin {
+  id       String @id @default(cuid())
+  familyId String
+  userId   String
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([familyId, userId])
+  @@index([userId])
+}
+
+model Verification {
+  id        String             @id @default(cuid())
+  personId  String
+  actorId   String?
+  action    VerificationAction
+  note      String?
+  createdAt DateTime           @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  data       Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId])
+}

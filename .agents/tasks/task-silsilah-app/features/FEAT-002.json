@@ -1,0 +1,9 @@
+{"id":"FEAT-002","type":"feat","description":"Domain logic and person CRUD: bin/binti, relation limits, verification policy, cycle prevention, audit log, with tests. Depends on FEAT-001.","status":"pending",
+"steps":["src/lib/nasab.ts: computeNasab(person, father) returns 'bin {father}' for L, 'binti {father}' for P, empty when no father.",
+"src/lib/policy.ts: pure functions canAddRelation (member: parents, grandparents via parents, siblings, children only; family_admin within family and superadmin anywhere), canVerify (superadmin all; family_admin within family; individual only parents, children, siblings; creator cannot verify own data except superadmin), statusAfterEdit (verified edit returns to pending).",
+"src/lib/cycle.ts: wouldCreateCycle for ancestry via recursive SQL check ($queryRaw parameterized) plus pure helper for tests.",
+"API route handlers under src/app/api/persons: create (with email triggers password-setup email, creating User), update, delete/reject, add parent/sibling/child with auto-creating missing parents so siblings can be added, marriages endpoints; verify/reject endpoint; audit log writes in a service layer src/lib/services.",
+"Indonesian UI pages: person list/detail/form, relation add buttons, verification queue (/verifikasi), showing nasab.",
+"Vitest tests for nasab, policy (every role/relation/verification case), cycle helper, statusAfterEdit."],
+"acceptance_criteria":["npm test passes with tests covering bin/binti (male, female, no father) and policy matrix","Cycle creation rejected","npm run build passes"],
+"verification":["npx tsc --noEmit","npm test","npm run build"],"blocked_reason":null,"findings":""}

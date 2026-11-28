@@ -1,0 +1,1 @@
+{"task_id":"task-silsilah-app","task_description":"Build Silsilah family tree web app (Next.js, Prisma, PostgreSQL, Auth.js, Docker) per approved design","status":"in_progress","feature_order":["FEAT-001","FEAT-002","FEAT-003"],"blocked_reason":null}
