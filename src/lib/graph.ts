@@ -154,7 +154,7 @@ export function buildGraph(
 }
 
 export const NODE_W = 170;
-export const NODE_H = 64;
+export const NODE_H = 72;
 const GAP_X = 30;
 const GAP_Y = 70;
 

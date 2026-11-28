@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { canEditPerson, statusAfterEdit, type Actor, type Kin, type PersonStatus } from "./policy";
 
-export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+import { MAX_PHOTO_BYTES } from "./photo-client";
+export { MAX_PHOTO_BYTES, photoUrl } from "./photo-client";
 
 export type PhotoType = "jpeg" | "png" | "webp";
 
@@ -82,12 +83,6 @@ export function photoPath(name: string, dir: string = uploadDir()): string {
   const full = path.resolve(root, name);
   if (path.dirname(full) !== root) throw new PhotoError(400, "Nama berkas foto tidak valid");
   return full;
-}
-
-/** URL used by avatars. `v` busts the cache when the photo changes. */
-export function photoUrl(personId: string, photo: string | null | undefined): string | null {
-  if (!photo) return null;
-  return `/api/persons/${encodeURIComponent(personId)}/photo?v=${photo.replace(/\.[a-z]+$/, "")}`;
 }
 
 /** The status a person gets after a photo change (same rule as any other edit). */
