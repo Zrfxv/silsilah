@@ -1,8 +1,35 @@
 # Silsilah
 
-Aplikasi silsilah keluarga (Next.js, Prisma, PostgreSQL, Auth.js).
+Aplikasi silsilah keluarga berbahasa Indonesia. Dibangun dengan Next.js (App Router), TypeScript, Prisma, PostgreSQL, dan Auth.js.
 
-## Menjalankan (dev)
+## Fitur
+
+- Data orang dengan nasab otomatis ("bin" untuk laki-laki, "binti" untuk perempuan, diikuti nama ayah).
+- Relasi: ayah, ibu, saudara, anak, dan pasangan (pernikahan).
+- Alur verifikasi: data baru berstatus menunggu, lalu disetujui atau ditolak. Mengubah data terverifikasi mengembalikannya ke antrean.
+- Bagan keluarga di `/bagan/[id]`: orang itu, pasangan, ayah dan ibu, kakek dan nenek, anak, cucu, serta pasangan para keturunan. Kedalaman generasi dan filter "hanya terverifikasi" dapat diatur.
+- Peran: superadmin, admin keluarga, dan anggota.
+- Superadmin: membuat keluarga, menetapkan admin keluarga, menggabungkan data duplikat, dan melihat log audit (`/admin`, `/admin/audit`).
+- Admin keluarga: menginput kerabat dan memverifikasi data dalam keluarganya (`/keluarga`).
+- Tidak ada registrasi publik. Akun dibuat saat orang ditambahkan dengan email, lalu pemilik akun menerima email untuk mengatur password.
+
+## Variabel lingkungan
+
+Salin `.env.example` menjadi `.env`.
+
+| Variabel | Keterangan |
+| --- | --- |
+| `DATABASE_URL` | URL koneksi PostgreSQL |
+| `AUTH_SECRET` | Rahasia Auth.js, isi dengan string acak panjang |
+| `AUTH_TRUST_HOST` | `true` bila berjalan di belakang proxy atau container |
+| `APP_URL` | URL dasar aplikasi, dipakai pada tautan email |
+| `SEED_SUPERADMIN_EMAIL`, `SEED_SUPERADMIN_PASSWORD`, `SEED_SUPERADMIN_NAME` | Akun superadmin awal untuk seed |
+| `MAIL_PROVIDER` | `smtp` (bawaan) atau `resend` |
+| `MAIL_FROM` | Alamat pengirim |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Pengaturan SMTP (Mailpit saat dev) |
+| `RESEND_API_KEY` | Kunci API bila memakai Resend |
+
+## Menjalankan untuk pengembangan
 
 ```
 npm install
@@ -13,12 +40,57 @@ npx prisma db seed
 npm run dev
 ```
 
-Mailpit UI: http://localhost:8025. Tidak ada registrasi publik; superadmin dibuat dari variabel `SEED_SUPERADMIN_*`.
+Aplikasi berjalan di http://localhost:3000. Email keluar dapat dilihat di Mailpit pada http://localhost:8025.
 
-## Uji
+## Docker Compose dan Podman Compose
+
+`compose.yaml` berisi tiga layanan: `app`, `db` (PostgreSQL 16), dan `mailpit`. File yang sama dapat dipakai oleh Docker maupun Podman.
 
 ```
-npm test
+docker compose up -d --build      # atau: podman compose up -d --build
+```
+
+Layanan `app` memakai `DATABASE_URL` yang mengarah ke host `db` dan SMTP ke host `mailpit`. Jalankan migrasi dan seed dari host (dengan `DATABASE_URL` ke `localhost:5432`) atau di dalam container `app`.
+
+## Migrasi
+
+Migrasi ada di `prisma/migrations`.
+
+```
+npx prisma migrate deploy         # terapkan migrasi yang ada
+npx prisma migrate dev --name x   # buat migrasi baru saat pengembangan
+npx prisma generate               # buat ulang Prisma Client
+```
+
+Tanpa database, SQL migrasi dapat dibuat dengan:
+
+```
+npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script
+```
+
+## Seed
+
+```
+npx prisma db seed
+```
+
+Membuat akun superadmin dari `SEED_SUPERADMIN_*`. Aman dijalankan ulang.
+
+## Pengujian
+
+```
+npm test            # vitest, tidak membutuhkan database
 npx tsc --noEmit
 npm run build
 ```
+
+Tes mencakup logika murni: nasab, kebijakan hak akses, pengecekan siklus, token, dan pembangun graf bagan keluarga.
+
+## Catatan desain
+
+- Logika murni (`src/lib/nasab.ts`, `policy.ts`, `cycle.ts`, `graph.ts`) dipisahkan dari akses Prisma agar mudah diuji.
+- Graf keluarga: `src/lib/tree.ts` memakai `WITH RECURSIVE` lewat `prisma.$queryRaw` (parameter terikat, kedalaman dibatasi maksimum 5) untuk mengambil leluhur dan keturunan. `graph.ts` menyusun node dan edge (tipe `parent` dan `spouse`) serta tata letaknya. Endpoint: `GET /api/persons/[id]/graph?up=&down=&verifiedOnly=`.
+- Bagan digambar dengan HTML dan SVG tanpa pustaka tambahan. Klik sebuah kartu untuk memusatkan bagan pada orang tersebut.
+- Pengecekan siklus keturunan dilakukan sebelum menyimpan relasi orang tua.
+- Penggabungan duplikat (superadmin) memindahkan relasi orang tua, pernikahan, riwayat verifikasi, dan akun login ke data yang dipertahankan, lalu menghapus duplikat. Penggabungan ditolak untuk orang dalam satu garis keturunan atau berbeda jenis kelamin.
+- Semua perubahan penting dicatat di tabel `AuditLog`.

@@ -6,6 +6,7 @@ import { canAddRelation, canDeletePerson, canEditPerson, canVerify, kinshipOf } 
 import { getActor, loadLinks } from "@/lib/services/common";
 import { DeleteButton, VerifyButtons } from "../actions";
 import { PersonForm } from "../person-form";
+import { MarriageForm } from "./marriage-form";
 
 const statusLabel = { draft: "Draf", pending: "Menunggu verifikasi", verified: "Terverifikasi", rejected: "Ditolak" } as const;
 const fmt = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
@@ -33,7 +34,7 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
 
   return (
     <main style={{ maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
-      <p><Link href="/orang">Kembali</Link></p>
+      <p><Link href="/orang">Kembali</Link> | <Link href={`/bagan/${id}`}>Lihat bagan keluarga</Link></p>
       <h1>{person.fullName}</h1>
       {nasab && <p>Nasab: {person.fullName} {nasab}</p>}
       <p>Status: {statusLabel[person.status]}</p>
@@ -93,6 +94,12 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
         <details>
           <summary>Tambah saudara</summary>
           <PersonForm url={`/api/persons/${id}/relations`} method="POST" relationType="sibling" submitLabel="Tambah saudara" />
+        </details>
+      )}
+      {can("spouse") && (
+        <details>
+          <summary>Tambah pasangan (pernikahan)</summary>
+          <MarriageForm personId={id} />
         </details>
       )}
       {can("child") && (

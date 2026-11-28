@@ -1,9 +1,27 @@
-{"id":"FEAT-003","type":"feat","description":"Family chart: recursive query API returning nodes/edges and interactive chart UI; family admin, duplicate merge, audit log view, README. Depends on FEAT-002.","status":"pending",
-"steps":["src/lib/tree.ts: getFamilyGraph(personId, up=2, down=2, verifiedOnly) using WITH RECURSIVE via prisma.$queryRaw (parameterized, depth capped) for ancestors (father and mother lines up to grandparents) and descendants (children to grandchildren); include spouses of the focus person and of each descendant via marriages; return {nodes, edges} with edge types parent/spouse.",
-"GET /api/persons/[id]/graph?up=&down=&verifiedOnly= with zod validation, depth max clamp, authorization.",
-"Chart page /bagan/[id] using React Flow (or family-chart) with filters for generation depth and verified-only; nodes show name, nasab, status badge; layout via dagre or similar.",
-"Pure graph builder test: given rows produce expected nodes/edges (person, spouse, father, mother, children, grandchildren, child's spouse).",
-"Family admin: superadmin assigns family admins; family_admin pages to input extended family and verify within family. Duplicate merge (superadmin) service that repoints references and logs audit. Audit log viewer for superadmin.",
-"README.md in Indonesian: overview, env vars, docker compose and podman compose usage, migrations, seed, tests, design notes (no em dashes)."],
-"acceptance_criteria":["Graph builder tests pass","npm test passes","npm run build passes","README documents setup, env vars, compose"],
-"verification":["npx tsc --noEmit","npm test","npm run build"],"blocked_reason":null,"findings":""}
+{
+ "id": "FEAT-003",
+ "type": "feat",
+ "description": "Family chart: recursive query API returning nodes/edges and interactive chart UI; family admin, duplicate merge, audit log view, README. Depends on FEAT-002.",
+ "status": "completed",
+ "steps": [
+  "src/lib/tree.ts: getFamilyGraph(personId, up=2, down=2, verifiedOnly) using WITH RECURSIVE via prisma.$queryRaw (parameterized, depth capped) for ancestors (father and mother lines up to grandparents) and descendants (children to grandchildren); include spouses of the focus person and of each descendant via marriages; return {nodes, edges} with edge types parent/spouse.",
+  "GET /api/persons/[id]/graph?up=&down=&verifiedOnly= with zod validation, depth max clamp, authorization.",
+  "Chart page /bagan/[id] using React Flow (or family-chart) with filters for generation depth and verified-only; nodes show name, nasab, status badge; layout via dagre or similar.",
+  "Pure graph builder test: given rows produce expected nodes/edges (person, spouse, father, mother, children, grandchildren, child's spouse).",
+  "Family admin: superadmin assigns family admins; family_admin pages to input extended family and verify within family. Duplicate merge (superadmin) service that repoints references and logs audit. Audit log viewer for superadmin.",
+  "README.md in Indonesian: overview, env vars, docker compose and podman compose usage, migrations, seed, tests, design notes (no em dashes)."
+ ],
+ "acceptance_criteria": [
+  "Graph builder tests pass",
+  "npm test passes",
+  "npm run build passes",
+  "README documents setup, env vars, compose"
+ ],
+ "verification": [
+  "npx tsc --noEmit",
+  "npm test",
+  "npm run build"
+ ],
+ "blocked_reason": null,
+ "findings": "Chart is dependency-free (HTML+SVG, custom layered layout in src/lib/graph.ts); no React Flow/dagre. Pure builder in graph.ts, recursive CTE in tree.ts (untested against a DB). Added /admin, /admin/audit, /keluarga, admin APIs under /api/admin, merge service in services/admin.ts, marriage form on person detail. tsc, vitest (43 tests), next build pass."
+}
