@@ -17,15 +17,17 @@ export class ServiceError extends Error {
 export async function getActor(): Promise<Actor> {
   const session = await auth();
   if (!session?.userId) throw new ServiceError(401, "Tidak diizinkan");
-  const admins = await prisma.familyAdmin.findMany({
-    where: { userId: session.userId },
-    select: { familyId: true },
+  // Role and person come from the DB so promotions and demotions apply without re-login.
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { personId: true, role: true, familyAdmins: { select: { familyId: true } } },
   });
+  if (!user) throw new ServiceError(401, "Tidak diizinkan");
   return {
     userId: session.userId,
-    personId: session.personId,
-    role: session.role,
-    adminFamilyIds: admins.map((a) => a.familyId),
+    personId: user.personId,
+    role: user.role,
+    adminFamilyIds: user.familyAdmins.map((a) => a.familyId),
   };
 }
 

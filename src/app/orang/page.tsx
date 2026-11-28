@@ -1,13 +1,13 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
 import { computeNasab } from "@/lib/nasab";
 import { getActor } from "@/lib/services/common";
+import { listVisiblePersons } from "@/lib/services/persons";
 
 const statusLabel = { draft: "Draf", pending: "Menunggu verifikasi", verified: "Terverifikasi", rejected: "Ditolak" } as const;
 
 export default async function PersonList() {
   const actor = await getActor();
-  const persons = await prisma.person.findMany({ orderBy: { fullName: "asc" }, include: { father: true } });
+  const persons = await listVisiblePersons(actor);
   return (
     <main style={{ maxWidth: 720, margin: "2rem auto", padding: "0 1rem" }}>
       <p><Link href="/">Beranda</Link> | <Link href="/verifikasi">Verifikasi</Link></p>

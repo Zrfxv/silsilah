@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { wouldCreateCycleIn } from "@/lib/cycle";
+import { findParentConflict } from "@/lib/merge";
 import type { Actor } from "@/lib/policy";
 import { ServiceError, audit, loadLinks } from "./common";
 
@@ -79,7 +80,21 @@ export async function mergePersons(actor: Actor, input: z.output<typeof mergeSch
     throw new ServiceError(400, "Tidak dapat menggabungkan orang yang berada dalam satu garis keturunan");
   }
 
+  const conflict = findParentConflict(keep, drop);
+  if (conflict) throw new ServiceError(409, conflict);
+
   await prisma.$transaction(async (tx) => {
+    // Drop marriages that duplicate one the kept person already has with the same spouse.
+    const keepSpouses = new Set(
+      (await tx.marriage.findMany({ where: { OR: [{ husbandId: keepId }, { wifeId: keepId }] } })).map((m) =>
+        m.husbandId === keepId ? m.wifeId : m.husbandId,
+      ),
+    );
+    const dropMarriages = await tx.marriage.findMany({ where: { OR: [{ husbandId: dropId }, { wifeId: dropId }] } });
+    const dupes = dropMarriages
+      .filter((m) => keepSpouses.has(m.husbandId === dropId ? m.wifeId : m.husbandId))
+      .map((m) => m.id);
+    if (dupes.length) await tx.marriage.deleteMany({ where: { id: { in: dupes } } });
     await tx.person.updateMany({ where: { fatherId: dropId }, data: { fatherId: keepId } });
     await tx.person.updateMany({ where: { motherId: dropId }, data: { motherId: keepId } });
     // A marriage between the two people would become a self marriage.

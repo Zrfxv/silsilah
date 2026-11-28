@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { computeNasab } from "@/lib/nasab";
-import { canAddRelation, canDeletePerson, canEditPerson, canVerify, kinshipOf } from "@/lib/policy";
+import { canAddRelation, canDeletePerson, canEditPerson, canSeeContact, canVerify, canViewPerson, kinshipOf } from "@/lib/policy";
 import { getActor, loadLinks } from "@/lib/services/common";
 import { DeleteButton, VerifyButtons } from "../actions";
 import { PersonForm } from "../person-form";
@@ -27,6 +27,8 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
   });
   if (!person) notFound();
   const kin = kinshipOf(actor.personId, id, await loadLinks());
+  if (!canViewPerson(actor, person, kin)) notFound();
+  const showContact = canSeeContact(actor, person, kin);
   const nasab = computeNasab(person, person.father);
   const children = person.gender === "L" ? person.fatherOf : person.motherOf;
   const can = (r: "parent" | "sibling" | "child" | "spouse") => canAddRelation(actor, person, kin, r);
@@ -41,8 +43,8 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
       <p>Jenis kelamin: {person.gender === "L" ? "Laki-laki" : "Perempuan"}</p>
       {person.birthDate && <p>Lahir: {fmt(person.birthDate)}</p>}
       {person.deathDate && <p>Wafat: {fmt(person.deathDate)}</p>}
-      {person.phone && <p>Telepon: {person.phone}</p>}
-      {person.notes && <p>Catatan: {person.notes}</p>}
+      {showContact && person.phone && <p>Telepon: {person.phone}</p>}
+      {showContact && person.notes && <p>Catatan: {person.notes}</p>}
       <p>
         Ayah: {person.father ? <Link href={`/orang/${person.father.id}`}>{person.father.fullName}</Link> : "-"}
         {" | "}
@@ -67,6 +69,7 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
             url={`/api/persons/${id}`}
             method="PATCH"
             submitLabel="Simpan perubahan"
+            withFamily={actor.role !== "member"}
             initial={{
               fullName: person.fullName,
               gender: person.gender,
@@ -74,6 +77,7 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
               deathDate: fmt(person.deathDate),
               phone: person.phone ?? "",
               notes: person.notes ?? "",
+              familyId: person.familyId ?? "",
             }}
           />
         </details>

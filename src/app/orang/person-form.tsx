@@ -10,6 +10,7 @@ export interface PersonFormInitial {
   deathDate?: string;
   phone?: string;
   notes?: string;
+  familyId?: string;
 }
 
 interface Props {
@@ -90,7 +91,7 @@ export function PersonForm({ url, method, relationType, initial, fixedGender, wi
       {withFamily && (
         <label>
           ID keluarga
-          <input name="familyId" style={field} />
+          <input name="familyId" defaultValue={initial?.familyId} style={field} />
         </label>
       )}
       {withEmail && (

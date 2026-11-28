@@ -1,7 +1,5 @@
 import { prisma } from "@/lib/db";
 
-export const MAX_DEPTH = 100;
-
 /**
  * Pure helper: would making `parentId` a parent of `childId` create an ancestry cycle?
  * True when parentId is childId or a descendant of childId, i.e. childId is among
@@ -26,19 +24,22 @@ export function wouldCreateCycleIn(
   return false;
 }
 
-/** DB check using a parameterized recursive query over ancestors of `parentId`. */
+/**
+ * DB check using a parameterized recursive query over ancestors of `parentId`.
+ * UNION (not UNION ALL) dedupes ids, so the walk terminates without a depth bound,
+ * which means chains of any length are checked.
+ */
 export async function wouldCreateCycle(childId: string, parentId: string): Promise<boolean> {
   if (childId === parentId) return true;
   const rows = await prisma.$queryRaw<{ found: boolean }[]>`
-    WITH RECURSIVE ancestors(id, depth) AS (
-      SELECT ${parentId}::text, 0
+    WITH RECURSIVE ancestors(id) AS (
+      SELECT ${parentId}::text
       UNION
-      SELECT p.id, a.depth + 1
+      SELECT p.id
       FROM ancestors a
       JOIN "Person" c ON c.id = a.id
       JOIN "Person" p ON p.id IN (c."fatherId", c."motherId")
-      WHERE a.depth < ${MAX_DEPTH}
     )
-    SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = ${childId}) AS found`;
+    SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = ${childId}::text) AS found`;
   return rows[0]?.found === true;
 }

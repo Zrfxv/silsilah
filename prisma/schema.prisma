@@ -60,6 +60,7 @@ model Person {
   familyId   String?
   status     PersonStatus @default(draft)
   createdBy  String?
+  updatedBy  String?
   verifiedBy String?
   verifiedAt DateTime?
   createdAt  DateTime     @default(now())

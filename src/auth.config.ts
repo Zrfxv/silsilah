@@ -1,6 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 
-// Edge-safe config (no Prisma/bcrypt) shared by middleware and auth.ts
+// Edge-safe config (no Prisma/bcrypt) shared by the proxy and auth.ts
 export const authConfig = {
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },

@@ -42,7 +42,16 @@ export const createPersonSchema = z.object(personFields);
 export const updatePersonSchema = z.object({
   ...personFields,
   email: z.undefined().optional(),
-  familyId: optionalText(100),
+  // undefined leaves the family unchanged; null or "" clears it (admins only)
+  familyId: z
+    .string()
+    .max(100)
+    .nullish()
+    .transform((v) => (v === undefined ? undefined : v && v.trim() ? v.trim() : null)),
+});
+
+export const resendSetupSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Email tidak valid").nullish(),
 });
 
 export const relationSchema = z.object({

@@ -6,8 +6,13 @@ import { sendPasswordSetup } from "@/lib/password-setup";
 import {
   canAddRelation,
   canDeletePerson,
+  canAssignFamily,
   canEditPerson,
+  canLinkExisting,
+  canSeeContact,
   canVerify,
+  canViewPerson,
+  type Kin,
   kinshipOf,
   statusAfterEdit,
   type Actor,
@@ -17,6 +22,41 @@ import type { createPersonSchema, marriageSchema, updatePersonSchema } from "@/l
 import { ServiceError, audit, loadLinks } from "./common";
 
 type PersonInput = z.output<typeof createPersonSchema>;
+
+async function assertFamilyExists(familyId: string | null | undefined) {
+  if (!familyId) return;
+  const family = await prisma.family.findUnique({ where: { id: familyId }, select: { id: true } });
+  if (!family) throw new ServiceError(400, "Keluarga tidak ditemukan");
+}
+
+/** Marks an existing record as changed by the actor: records the editor and re-queues verified data. */
+async function markEdited(tx: Prisma.TransactionClient, actor: Actor, person: Person, extra: Prisma.PersonUncheckedUpdateInput = {}) {
+  const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
+  const requeued = status !== person.status && status === "pending";
+  await tx.person.update({
+    where: { id: person.id },
+    data: { ...extra, status, updatedBy: actor.userId, ...(requeued ? { verifiedBy: null, verifiedAt: null } : {}) },
+  });
+  if (requeued) await tx.verification.create({ data: { personId: person.id, actorId: actor.userId, action: "submit" } });
+}
+
+/** Redacts contact fields the actor may not see. */
+export function redactPerson<T extends Person>(actor: Actor, person: T, kin: Kin): T {
+  if (canSeeContact(actor, person, kin)) return person;
+  return { ...person, phone: null, notes: null };
+}
+
+/** Persons visible to the actor, with contact fields redacted where needed. */
+export async function listVisiblePersons(actor: Actor) {
+  const [rows, links] = await Promise.all([
+    prisma.person.findMany({ orderBy: { fullName: "asc" }, include: { father: true } }),
+    loadLinks(),
+  ]);
+  return rows
+    .map((p) => ({ p, kin: kinshipOf(actor.personId, p.id, links) }))
+    .filter(({ p, kin }) => canViewPerson(actor, p, kin))
+    .map(({ p, kin }) => redactPerson(actor, p, kin));
+}
 
 async function getPerson(id: string): Promise<Person> {
   const p = await prisma.person.findUnique({ where: { id } });
@@ -90,6 +130,7 @@ export async function createPerson(actor: Actor, input: PersonInput) {
   if (actor.role === "family_admin" && !(input.familyId && actor.adminFamilyIds.includes(input.familyId))) {
     throw new ServiceError(403, "Anda bukan admin keluarga ini");
   }
+  await assertFamilyExists(input.familyId);
   const { person, userId } = await prisma.$transaction((tx) => insertPerson(tx, actor, input));
   await mailSetup(userId);
   return person;
@@ -99,6 +140,14 @@ export async function updatePerson(actor: Actor, id: string, input: z.output<typ
   const person = await getPerson(id);
   const kin = kinshipOf(actor.personId, id, await loadLinks());
   if (!canEditPerson(actor, person, kin)) throw new ServiceError(403, "Tidak boleh mengubah data ini");
+  let familyChange: { familyId: string | null } | undefined;
+  if (input.familyId !== undefined && input.familyId !== person.familyId) {
+    if (!canAssignFamily(actor, person.familyId, input.familyId)) {
+      throw new ServiceError(403, "Tidak boleh mengubah keluarga");
+    }
+    await assertFamilyExists(input.familyId);
+    familyChange = { familyId: input.familyId };
+  }
   const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
   const updated = await prisma.person.update({
     where: { id },
@@ -110,6 +159,8 @@ export async function updatePerson(actor: Actor, id: string, input: z.output<typ
       phone: input.phone,
       notes: input.notes,
       status,
+      updatedBy: actor.userId,
+      ...familyChange,
       ...(status !== person.status && status === "pending" ? { verifiedBy: null, verifiedAt: null } : {}),
     },
   });
@@ -118,6 +169,31 @@ export async function updatePerson(actor: Actor, id: string, input: z.output<typ
   }
   await audit(actor, "person.update", "Person", id, { before: person, after: updated });
   return updated;
+}
+
+/**
+ * Sends (or resends) the password setup mail. Admins with full access over the person only.
+ * Attaches `email` to a person without a login first. Mail failures are reported to the caller.
+ */
+export async function resendPasswordSetup(actor: Actor, personId: string, email: string | null | undefined) {
+  const person = await getPerson(personId);
+  if (!(actor.role === "superadmin" || (actor.role === "family_admin" && actor.adminFamilyIds.includes(person.familyId ?? "")))) {
+    throw new ServiceError(403, "Hanya admin yang boleh mengirim tautan atur kata sandi");
+  }
+  let user = await prisma.user.findUnique({ where: { personId } });
+  if (!user) {
+    if (!email) throw new ServiceError(400, "Email wajib diisi untuk orang yang belum punya akun");
+    if (await prisma.user.findUnique({ where: { email } })) throw new ServiceError(409, "Email sudah terdaftar");
+    user = await prisma.user.create({ data: { personId, email, role: "member" } });
+  }
+  try {
+    await sendPasswordSetup(user.id);
+  } catch (e) {
+    console.error("Gagal mengirim email atur kata sandi", e);
+    throw new ServiceError(502, "Gagal mengirim email, coba lagi nanti");
+  }
+  await audit(actor, "person.resendSetup", "Person", personId, { userId: user.id });
+  return { ok: true };
 }
 
 export async function deletePerson(actor: Actor, id: string) {
@@ -138,7 +214,13 @@ export async function addRelation(
   const links = await loadLinks();
   const kin = kinshipOf(actor.personId, anchorId, links);
   if (!canAddRelation(actor, anchor, kin, type)) throw new ServiceError(403, "Tidak boleh menambah relasi ini");
-  const data: PersonInput = { ...input, familyId: input.familyId ?? anchor.familyId };
+  // Members cannot choose a family: relatives inherit the anchor's family.
+  const familyId = actor.role === "member" ? anchor.familyId : (input.familyId ?? anchor.familyId);
+  if (familyId !== anchor.familyId) {
+    if (!canAssignFamily(actor, null, familyId)) throw new ServiceError(403, "Anda bukan admin keluarga ini");
+    await assertFamilyExists(familyId);
+  }
+  const data: PersonInput = { ...input, familyId };
 
   const result = await prisma.$transaction(async (tx) => {
     if (type === "parent") {
@@ -148,7 +230,7 @@ export async function addRelation(
       }
       const created = await insertPerson(tx, actor, data);
       // a brand new person cannot be an ancestor of anything yet, so no cycle is possible here
-      await tx.person.update({ where: { id: anchorId }, data: { [field]: created.person.id } });
+      await markEdited(tx, actor, anchor, { [field]: created.person.id });
       return created;
     }
     if (type === "child") {
@@ -175,7 +257,7 @@ export async function addRelation(
       motherId = (await insertPerson(tx, actor, placeholder("P"))).person.id;
     }
     if (fatherId !== anchor.fatherId || motherId !== anchor.motherId) {
-      await tx.person.update({ where: { id: anchorId }, data: { fatherId, motherId } });
+      await markEdited(tx, actor, anchor, { fatherId, motherId });
     }
     return insertPerson(tx, actor, data, { fatherId, motherId });
   });
@@ -188,17 +270,16 @@ export async function setParent(actor: Actor, childId: string, parentId: string)
   const [child, parent] = await Promise.all([getPerson(childId), getPerson(parentId)]);
   const kin = kinshipOf(actor.personId, childId, await loadLinks());
   if (!canAddRelation(actor, child, kin, "parent")) throw new ServiceError(403, "Tidak boleh menambah relasi ini");
+  // Linking to an existing person must not hand the actor rights over someone else's record.
+  if (!canLinkExisting(actor, parent)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai orang tua");
   if (await wouldCreateCycle(childId, parentId)) {
     throw new ServiceError(409, "Relasi ini membuat silsilah berputar (siklus)");
   }
   const field = parent.gender === "L" ? "fatherId" : "motherId";
   if (child[field]) throw new ServiceError(409, parent.gender === "L" ? "Ayah sudah ada" : "Ibu sudah ada");
-  const updated = await prisma.person.update({
-    where: { id: childId },
-    data: { [field]: parentId, status: statusAfterEdit(child.status) },
-  });
+  await prisma.$transaction((tx) => markEdited(tx, actor, child, { [field]: parentId }));
   await audit(actor, "person.setParent", "Person", childId, { parentId });
-  return updated;
+  return getPerson(childId);
 }
 
 export async function addMarriage(actor: Actor, personId: string, input: z.output<typeof marriageSchema>) {
@@ -206,6 +287,7 @@ export async function addMarriage(actor: Actor, personId: string, input: z.outpu
   const kin = kinshipOf(actor.personId, personId, await loadLinks());
   if (!canAddRelation(actor, person, kin, "spouse")) throw new ServiceError(403, "Tidak boleh menambah pernikahan");
   const spouse = await getPerson(input.spouseId);
+  if (!canLinkExisting(actor, spouse)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai pasangan");
   if (spouse.gender === person.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
   const [husband, wife] = person.gender === "L" ? [person, spouse] : [spouse, person];
   const marriage = await prisma.marriage.create({
@@ -245,14 +327,17 @@ export async function verifyPerson(
   const kin = kinshipOf(actor.personId, id, await loadLinks());
   if (!canVerify(actor, person, kin)) throw new ServiceError(403, "Tidak boleh memverifikasi data ini");
   const approved = action === "approve";
-  const updated = await prisma.person.update({
-    where: { id },
+  // Conditional update so two concurrent decisions cannot both succeed.
+  const res = await prisma.person.updateMany({
+    where: { id, status: "pending" },
     data: {
       status: approved ? "verified" : "rejected",
       verifiedBy: approved ? actor.userId : null,
       verifiedAt: approved ? new Date() : null,
     },
   });
+  if (res.count !== 1) throw new ServiceError(409, "Data tidak sedang menunggu verifikasi");
+  const updated = await getPerson(id);
   await prisma.verification.create({ data: { personId: id, actorId: actor.userId, action, note } });
   await audit(actor, `person.${action}`, "Person", id, { note });
   return updated;

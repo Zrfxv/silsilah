@@ -86,13 +86,56 @@ export function canDeletePerson(
 
 export function canVerify(
   actor: Actor,
-  person: { familyId: string | null; createdBy: string | null },
+  person: { familyId: string | null; createdBy: string | null; updatedBy?: string | null },
   kin: Kin,
 ): boolean {
   if (actor.role === "superadmin") return true;
-  if (person.createdBy === actor.userId) return false;
+  // The author of the record or of its latest change cannot approve it.
+  if (person.createdBy === actor.userId || person.updatedBy === actor.userId) return false;
+  // Nobody below superadmin approves their own Person record.
+  if (kin === "self") return false;
   if (isFamilyAdminOf(actor, person.familyId)) return true;
   return kin === "parent" || kin === "child" || kin === "sibling";
+}
+
+/**
+ * Whether the actor may attach an existing person (as parent or spouse) to another record.
+ * Kinship is not enough, otherwise linking would grant rights over arbitrary people.
+ */
+export function canLinkExisting(
+  actor: Actor,
+  target: { familyId: string | null; createdBy: string | null },
+): boolean {
+  return hasFullAccess(actor, target.familyId) || target.createdBy === actor.userId;
+}
+
+/** Unverified records are visible only to people who can edit or verify them. */
+export function canViewPerson(
+  actor: Actor,
+  person: { familyId: string | null; createdBy: string | null; updatedBy?: string | null; status: PersonStatus },
+  kin: Kin,
+): boolean {
+  return person.status === "verified" || canEditPerson(actor, person, kin) || canVerify(actor, person, kin);
+}
+
+/** Phone and notes are limited to people who may edit the record. */
+export function canSeeContact(
+  actor: Actor,
+  person: { familyId: string | null; createdBy: string | null },
+  kin: Kin,
+): boolean {
+  return canEditPerson(actor, person, kin);
+}
+
+/** Only admins may move a person between families (superadmin, or admin of both old and new family). */
+export function canAssignFamily(
+  actor: Actor,
+  currentFamilyId: string | null,
+  newFamilyId: string | null,
+): boolean {
+  if (actor.role === "superadmin") return true;
+  if (actor.role !== "family_admin" || !newFamilyId) return false;
+  return actor.adminFamilyIds.includes(newFamilyId) && (!currentFamilyId || actor.adminFamilyIds.includes(currentFamilyId));
 }
 
 /** A verified (or rejected) record that is edited goes back to the pending queue. */
