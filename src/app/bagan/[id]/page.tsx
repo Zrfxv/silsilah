@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { MAX_GENERATIONS, NODE_H, NODE_W, clampDepth, layoutGraph } from "@/lib/graph";
 import { getFamilyGraph } from "@/lib/tree";
-import { getActor } from "@/lib/services/common";
+import { getActor, loadLinks } from "@/lib/services/common";
+import { canViewPerson, kinshipOf } from "@/lib/policy";
+import { relatedSelect } from "@/lib/visibility";
 
 const statusLabel = { draft: "Draf", pending: "Menunggu", verified: "Terverifikasi", rejected: "Ditolak" } as const;
 const statusColor = { draft: "#888", pending: "#b8860b", verified: "#2e7d32", rejected: "#c62828" } as const;
@@ -14,14 +16,15 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 export default async function Bagan({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params;
   const sp = await searchParams;
-  await getActor();
+  const actor = await getActor();
   const up = clampDepth(Number(one(sp.up) ?? 2));
   const down = clampDepth(Number(one(sp.down) ?? 2));
   const verifiedOnly = one(sp.verifiedOnly) === "true";
-  const exists = await prisma.person.findUnique({ where: { id }, select: { fullName: true } });
+  const exists = await prisma.person.findUnique({ where: { id }, select: relatedSelect });
   if (!exists) notFound();
+  if (!canViewPerson(actor, exists, kinshipOf(actor.personId, id, await loadLinks()))) notFound();
 
-  const graph = await getFamilyGraph(id, up, down, verifiedOnly);
+  const graph = await getFamilyGraph(actor, id, up, down, verifiedOnly);
   const { nodes, width, height } = layoutGraph(graph);
   const pos = new Map(nodes.map((n) => [n.id, n]));
   const pad = 20;

@@ -18,6 +18,26 @@ export function resetRateLimits() {
   buckets.clear();
 }
 
-export function clientIp(req: Request): string {
+/** True when the key has already used up its allowance in the current window. Does not count. */
+export function isLimited(key: string, limit: number, now = Date.now()): boolean {
+  const b = buckets.get(key);
+  return !!b && b.resetAt > now && b.count >= limit;
+}
+
+/** Counts one failure for the key. */
+export function recordFailure(key: string, windowMs: number, now = Date.now()) {
+  rateLimit(key, Number.MAX_SAFE_INTEGER, windowMs, now);
+}
+
+export function clearRateLimit(key: string) {
+  buckets.delete(key);
+}
+
+/**
+ * Client address from proxy headers. Headers are client controlled unless a trusted
+ * reverse proxy overwrites them, so they are only read when TRUST_PROXY=true.
+ */
+export function clientIp(req: Request, trustProxy = process.env.TRUST_PROXY === "true"): string {
+  if (!trustProxy) return "direct";
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
 }

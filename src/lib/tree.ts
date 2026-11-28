@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/db";
+import type { Actor } from "@/lib/policy";
+import { maskGraphPeople, type VisibilityFields } from "@/lib/visibility";
+import { loadLinks } from "@/lib/services/common";
 import { buildGraph, clampDepth, type FamilyGraph, type GraphPerson } from "@/lib/graph";
 
 /**
@@ -6,6 +9,7 @@ import { buildGraph, clampDepth, type FamilyGraph, type GraphPerson } from "@/li
  * and builds the nodes/edges graph.
  */
 export async function getFamilyGraph(
+  actor: Actor,
   personId: string,
   up = 2,
   down = 2,
@@ -41,18 +45,19 @@ export async function getFamilyGraph(
   const spouseIds = marriages.flatMap((m) => [m.husbandId, m.wifeId]);
   const people = await prisma.person.findMany({
     where: { id: { in: [...new Set([...ids, ...spouseIds])] } },
-    select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true },
+    select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true, familyId: true, createdBy: true, updatedBy: true },
   });
   // Father records are needed for nasab labels even when outside the depth window.
   const known = new Set(people.map((p) => p.id));
   const missingFathers = [...new Set(people.map((p) => p.fatherId).filter((f): f is string => !!f && !known.has(f)))];
-  const extra: GraphPerson[] = missingFathers.length
+  const extra: (GraphPerson & VisibilityFields)[] = missingFathers.length
     ? await prisma.person.findMany({
         where: { id: { in: missingFathers } },
-        select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true },
+        select: { id: true, fullName: true, gender: true, fatherId: true, motherId: true, status: true, familyId: true, createdBy: true, updatedBy: true },
       })
     : [];
-  const all = [...people, ...extra];
+  // Unverified people the actor may not view are anonymized before the graph is built.
+  const all = maskGraphPeople(actor, [...people, ...extra], await loadLinks());
   // Extra fathers are only label sources; buildGraph limits nodes by depth itself.
   return buildGraph(all, marriages, personId, { up: upN, down: downN, verifiedOnly });
 }

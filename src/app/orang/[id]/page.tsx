@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db";
 import { computeNasab } from "@/lib/nasab";
-import { canAddRelation, canDeletePerson, canEditPerson, canSeeContact, canVerify, canViewPerson, kinshipOf } from "@/lib/policy";
-import { getActor, loadLinks } from "@/lib/services/common";
+import { canAddRelation, canDeletePerson, canEditPerson, canSeeContact, canVerify } from "@/lib/policy";
+import { getActor } from "@/lib/services/common";
+import { getPersonDetail } from "@/lib/services/persons";
 import { DeleteButton, VerifyButtons } from "../actions";
 import { PersonForm } from "../person-form";
 import { MarriageForm } from "./marriage-form";
@@ -14,23 +14,11 @@ const fmt = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 export default async function PersonDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const actor = await getActor();
-  const person = await prisma.person.findUnique({
-    where: { id },
-    include: {
-      father: true,
-      mother: true,
-      fatherOf: true,
-      motherOf: true,
-      husbandIn: { include: { wife: true } },
-      wifeIn: { include: { husband: true } },
-    },
-  });
-  if (!person) notFound();
-  const kin = kinshipOf(actor.personId, id, await loadLinks());
-  if (!canViewPerson(actor, person, kin)) notFound();
+  const detail = await getPersonDetail(actor, id);
+  if (!detail) notFound();
+  const { person, kin, father, mother, children, spouses } = detail;
   const showContact = canSeeContact(actor, person, kin);
-  const nasab = computeNasab(person, person.father);
-  const children = person.gender === "L" ? person.fatherOf : person.motherOf;
+  const nasab = computeNasab(person, father);
   const can = (r: "parent" | "sibling" | "child" | "spouse") => canAddRelation(actor, person, kin, r);
   const canEdit = canEditPerson(actor, person, kin);
 
@@ -46,17 +34,16 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
       {showContact && person.phone && <p>Telepon: {person.phone}</p>}
       {showContact && person.notes && <p>Catatan: {person.notes}</p>}
       <p>
-        Ayah: {person.father ? <Link href={`/orang/${person.father.id}`}>{person.father.fullName}</Link> : "-"}
+        Ayah: {father ? <Link href={`/orang/${father.id}`}>{father.fullName}</Link> : "-"}
         {" | "}
-        Ibu: {person.mother ? <Link href={`/orang/${person.mother.id}`}>{person.mother.fullName}</Link> : "-"}
+        Ibu: {mother ? <Link href={`/orang/${mother.id}`}>{mother.fullName}</Link> : "-"}
       </p>
       <h2>Anak</h2>
       <ul>{children.map((c) => <li key={c.id}><Link href={`/orang/${c.id}`}>{c.fullName}</Link></li>)}</ul>
       {children.length === 0 && <p>-</p>}
       <h2>Pasangan</h2>
       <ul>
-        {person.husbandIn.map((m) => <li key={m.id}><Link href={`/orang/${m.wife.id}`}>{m.wife.fullName}</Link></li>)}
-        {person.wifeIn.map((m) => <li key={m.id}><Link href={`/orang/${m.husband.id}`}>{m.husband.fullName}</Link></li>)}
+        {spouses.map((s) => <li key={s.marriageId}><Link href={`/orang/${s.person.id}`}>{s.person.fullName}</Link></li>)}
       </ul>
 
       {person.status === "pending" && canVerify(actor, person, kin) && <p><VerifyButtons personId={id} /></p>}

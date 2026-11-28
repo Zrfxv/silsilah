@@ -17,7 +17,7 @@ const querySchema = z.object({
 
 export function GET(req: Request, { params }: Ctx) {
   return handle(async () => {
-    await getActor();
+    const actor = await getActor();
     const { id } = await params;
     const sp = new URL(req.url).searchParams;
     const q = querySchema.parse({
@@ -27,6 +27,6 @@ export function GET(req: Request, { params }: Ctx) {
     });
     const exists = await prisma.person.findUnique({ where: { id }, select: { id: true } });
     if (!exists) throw new ServiceError(404, "Orang tidak ditemukan");
-    return getFamilyGraph(id, q.up, q.down, q.verifiedOnly);
+    return getFamilyGraph(actor, id, q.up, q.down, q.verifiedOnly);
   });
 }

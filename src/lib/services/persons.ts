@@ -19,6 +19,7 @@ import {
   type RelationType,
 } from "@/lib/policy";
 import type { createPersonSchema, marriageSchema, updatePersonSchema } from "@/lib/schemas";
+import { relatedSelect, visibleRelated } from "@/lib/visibility";
 import { ServiceError, audit, loadLinks } from "./common";
 
 type PersonInput = z.output<typeof createPersonSchema>;
@@ -33,11 +34,24 @@ async function assertFamilyExists(familyId: string | null | undefined) {
 async function markEdited(tx: Prisma.TransactionClient, actor: Actor, person: Person, extra: Prisma.PersonUncheckedUpdateInput = {}) {
   const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
   const requeued = status !== person.status && status === "pending";
+  const recordEdit = status === "pending";
   await tx.person.update({
     where: { id: person.id },
     data: { ...extra, status, updatedBy: actor.userId, ...(requeued ? { verifiedBy: null, verifiedAt: null } : {}) },
   });
-  if (requeued) await tx.verification.create({ data: { personId: person.id, actorId: actor.userId, action: "submit" } });
+  // Every edit of a pending record is logged so no earlier editor can later approve it.
+  if (recordEdit) await tx.verification.create({ data: { personId: person.id, actorId: actor.userId, action: "submit" } });
+}
+
+/** Everyone who ever submitted or edited each person (from the Verification history). */
+async function submitters(personIds: string[]): Promise<Map<string, string[]>> {
+  const rows = await prisma.verification.findMany({
+    where: { personId: { in: personIds }, action: "submit", actorId: { not: null } },
+    select: { personId: true, actorId: true },
+  });
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.personId, [...(out.get(r.personId) ?? []), r.actorId as string]);
+  return out;
 }
 
 /** Redacts contact fields the actor may not see. */
@@ -49,13 +63,52 @@ export function redactPerson<T extends Person>(actor: Actor, person: T, kin: Kin
 /** Persons visible to the actor, with contact fields redacted where needed. */
 export async function listVisiblePersons(actor: Actor) {
   const [rows, links] = await Promise.all([
-    prisma.person.findMany({ orderBy: { fullName: "asc" }, include: { father: true } }),
+    prisma.person.findMany({ orderBy: { fullName: "asc" }, include: { father: { select: relatedSelect } } }),
     loadLinks(),
   ]);
   return rows
     .map((p) => ({ p, kin: kinshipOf(actor.personId, p.id, links) }))
     .filter(({ p, kin }) => canViewPerson(actor, p, kin))
-    .map(({ p, kin }) => redactPerson(actor, p, kin));
+    .map(({ p, kin }) => ({ ...redactPerson(actor, p, kin), father: visibleRelated(actor, p.father, links) }));
+}
+
+/**
+ * One person with relations reduced to id, name and gender, and only the relations
+ * the actor may view. Returns null when the person does not exist or is not visible.
+ */
+export async function getPersonDetail(actor: Actor, id: string) {
+  const [row, links] = await Promise.all([
+    prisma.person.findUnique({
+      where: { id },
+      include: {
+        father: { select: relatedSelect },
+        mother: { select: relatedSelect },
+        fatherOf: { select: relatedSelect },
+        motherOf: { select: relatedSelect },
+        husbandIn: { select: { id: true, wife: { select: relatedSelect } } },
+        wifeIn: { select: { id: true, husband: { select: relatedSelect } } },
+      },
+    }),
+    loadLinks(),
+  ]);
+  if (!row) return null;
+  const kin = kinshipOf(actor.personId, id, links);
+  if (!canViewPerson(actor, row, kin)) return null;
+  const { father, mother, fatherOf, motherOf, husbandIn, wifeIn, ...own } = row;
+  const see = (r: Parameters<typeof visibleRelated>[1]) => visibleRelated(actor, r, links);
+  const spouses = [
+    ...husbandIn.map((m) => ({ marriageId: m.id, person: see(m.wife) })),
+    ...wifeIn.map((m) => ({ marriageId: m.id, person: see(m.husband) })),
+  ].filter((s): s is { marriageId: string; person: NonNullable<typeof s.person> } => !!s.person);
+  const children = (own.gender === "L" ? fatherOf : motherOf).map(see).filter((c): c is NonNullable<typeof c> => !!c);
+  return {
+    kin,
+    person: redactPerson(actor, own, kin),
+    father: see(father),
+    mother: see(mother),
+    children,
+    spouses,
+  };
 }
 
 async function getPerson(id: string): Promise<Person> {
@@ -164,7 +217,7 @@ export async function updatePerson(actor: Actor, id: string, input: z.output<typ
       ...(status !== person.status && status === "pending" ? { verifiedBy: null, verifiedAt: null } : {}),
     },
   });
-  if (status === "pending" && person.status !== "pending") {
+  if (status === "pending") {
     await prisma.verification.create({ data: { personId: id, actorId: actor.userId, action: "submit" } });
   }
   await audit(actor, "person.update", "Person", id, { before: person, after: updated });
@@ -325,7 +378,8 @@ export async function verifyPerson(
   const person = await getPerson(id);
   if (person.status !== "pending") throw new ServiceError(409, "Data tidak sedang menunggu verifikasi");
   const kin = kinshipOf(actor.personId, id, await loadLinks());
-  if (!canVerify(actor, person, kin)) throw new ServiceError(403, "Tidak boleh memverifikasi data ini");
+  const editors = (await submitters([id])).get(id);
+  if (!canVerify(actor, { ...person, editors }, kin)) throw new ServiceError(403, "Tidak boleh memverifikasi data ini");
   const approved = action === "approve";
   // Conditional update so two concurrent decisions cannot both succeed.
   const res = await prisma.person.updateMany({
@@ -346,8 +400,14 @@ export async function verifyPerson(
 /** Pending persons the actor is allowed to verify. */
 export async function verificationQueue(actor: Actor) {
   const [pending, links] = await Promise.all([
-    prisma.person.findMany({ where: { status: "pending" }, orderBy: { updatedAt: "asc" }, include: { father: true } }),
+    prisma.person.findMany({ where: { status: "pending" }, orderBy: { updatedAt: "asc" }, include: { father: { select: relatedSelect } } }),
     loadLinks(),
   ]);
-  return pending.filter((p) => canVerify(actor, p, kinshipOf(actor.personId, p.id, links)));
+  const editors = await submitters(pending.map((p) => p.id));
+  return pending
+    .filter((p) => canVerify(actor, { ...p, editors: editors.get(p.id) }, kinshipOf(actor.personId, p.id, links)))
+    .map((p) => ({
+      ...redactPerson(actor, p, kinshipOf(actor.personId, p.id, links)),
+      father: visibleRelated(actor, p.father, links),
+    }));
 }

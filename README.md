@@ -22,6 +22,7 @@ Salin `.env.example` menjadi `.env`.
 | `DATABASE_URL` | URL koneksi PostgreSQL |
 | `AUTH_SECRET` | Rahasia Auth.js, isi dengan string acak panjang |
 | `AUTH_TRUST_HOST` | `true` bila berjalan di belakang proxy atau container |
+| `TRUST_PROXY` | `true` hanya bila ada reverse proxy tepercaya yang menimpa `X-Forwarded-For`; dipakai untuk pembatasan laju per alamat IP. Bila tidak diatur, semua klien dianggap satu alamat |
 | `APP_URL` | URL dasar aplikasi, dipakai pada tautan email |
 | `SEED_SUPERADMIN_EMAIL`, `SEED_SUPERADMIN_PASSWORD`, `SEED_SUPERADMIN_NAME` | Akun superadmin awal untuk seed |
 | `MAIL_PROVIDER` | `smtp` (bawaan) atau `resend` |
@@ -94,3 +95,9 @@ Tes mencakup logika murni: nasab, kebijakan hak akses, pengecekan siklus, token,
 - Pengecekan siklus keturunan dilakukan sebelum menyimpan relasi orang tua.
 - Penggabungan duplikat (superadmin) memindahkan relasi orang tua, pernikahan, riwayat verifikasi, dan akun login ke data yang dipertahankan, lalu menghapus duplikat. Penggabungan ditolak untuk orang dalam satu garis keturunan atau berbeda jenis kelamin.
 - Semua perubahan penting dicatat di tabel `AuditLog`.
+- Visibilitas: data yang belum terverifikasi hanya terlihat oleh orang yang boleh mengubah atau memverifikasinya. Relasi (ayah, ibu, anak, pasangan) pada API dan halaman detail hanya berisi id, nama, dan jenis kelamin, serta disaring dengan aturan yang sama. Pada bagan, orang yang belum terverifikasi dan tidak boleh dilihat pemanggil tetap muncul sebagai kartu anonim "(menunggu verifikasi)" agar struktur pohon utuh. Filter `verifiedOnly` hanya menyembunyikan kartu pada tampilan.
+- Verifikasi: pembuat, penyunting terakhir, dan siapa pun yang pernah mengajukan perubahan (riwayat `Verification` aksi `submit`) tidak dapat menyetujui data tersebut. Superadmin dikecualikan.
+- Pembatasan laju login dihitung hanya untuk percobaan gagal, per pasangan IP dan email (10 per 15 menit) ditambah batas longgar per email (100). Penghitung disimpan di memori proses; untuk beberapa instance gunakan penyimpanan bersama.
+- Mailpit di compose hanya terikat ke `127.0.0.1` karena kotak masuknya berisi tautan pengaturan kata sandi.
+- Anggota biasa tidak dapat mencatat pasangan atau menautkan orang tua kedua yang dibuat orang lain. Hal ini dilakukan admin keluarga atau superadmin (batasan yang disengaja, lihat catatan tinjauan).
+- Query SQL rekursif di `tree.ts` dan `cycle.ts` serta migrasi `20250102000000_person_updated_by` belum dijalankan di PostgreSQL 16 dalam lingkungan pengembangan ini. Jalankan `npx prisma migrate deploy` dan buka satu bagan sebelum rilis.

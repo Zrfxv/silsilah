@@ -86,12 +86,13 @@ export function canDeletePerson(
 
 export function canVerify(
   actor: Actor,
-  person: { familyId: string | null; createdBy: string | null; updatedBy?: string | null },
+  person: { familyId: string | null; createdBy: string | null; updatedBy?: string | null; editors?: string[] },
   kin: Kin,
 ): boolean {
   if (actor.role === "superadmin") return true;
-  // The author of the record or of its latest change cannot approve it.
+  // Neither the author, the latest editor nor anyone who submitted a change can approve it.
   if (person.createdBy === actor.userId || person.updatedBy === actor.userId) return false;
+  if (person.editors?.includes(actor.userId)) return false;
   // Nobody below superadmin approves their own Person record.
   if (kin === "self") return false;
   if (isFamilyAdminOf(actor, person.familyId)) return true;

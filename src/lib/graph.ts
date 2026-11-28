@@ -138,7 +138,7 @@ export function buildGraph(
     const p = byId.get(id) as GraphPerson;
     return {
       id,
-      name: p.fullName,
+      name: p.fullName || "(menunggu verifikasi)",
       nasab: computeNasab(p, p.fatherId ? byId.get(p.fatherId) : null),
       gender: p.gender,
       status: p.status,
