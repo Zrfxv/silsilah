@@ -37,7 +37,7 @@ export function clearRateLimit(key: string) {
  * Client address from proxy headers. Headers are client controlled unless a trusted
  * reverse proxy overwrites them, so they are only read when TRUST_PROXY=true.
  */
-export function clientIp(req: Request, trustProxy = process.env.TRUST_PROXY === "true"): string {
+export function clientIp(req: { headers: Headers }, trustProxy = process.env.TRUST_PROXY === "true"): string {
   if (!trustProxy) return "direct";
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
 }

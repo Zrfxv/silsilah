@@ -99,13 +99,31 @@ docker compose -f compose.prod.yaml logs -f app
 
 Saat start, container `app` menjalankan `prisma migrate deploy` otomatis sebelum server berjalan, jadi skema database selalu mengikuti versi kode. Build pertama memerlukan beberapa menit.
 
-## 7. Seed superadmin (sekali saja)
+## 7. Superadmin awal (otomatis)
+
+Saat container `app` start, skrip `docker-entrypoint.sh` menjalankan migrasi, lalu seed jika `SEED_SUPERADMIN_EMAIL` terisi. Seed bersifat idempoten: jika email sudah ada, akun dan kata sandinya tidak diubah. Hasilnya tercatat di log:
 
 ```
-docker compose -f compose.prod.yaml exec app npx prisma db seed
+docker compose -f compose.prod.yaml logs app | grep '\[seed\]'
 ```
 
-Perintah ini aman diulang: jika email sudah ada, seed dilewati. Setelah itu `SEED_SUPERADMIN_PASSWORD` boleh dihapus dari `.env`.
+Pesan yang mungkin muncul: `Superadmin ... dibuat`, `... sudah ada ... dilewati`, atau `Gagal: ...` (aplikasi tetap berjalan).
+
+Jika `.env` diubah setelah superadmin pernah dibuat (misalnya kata sandi diganti), kata sandi lama tetap berlaku. Untuk menimpa kata sandi satu kali, tambahkan `SEED_SUPERADMIN_RESET_PASSWORD=true` di `.env`, jalankan ulang:
+
+```
+docker compose -f compose.prod.yaml up -d --force-recreate app
+```
+
+lalu hapus baris tersebut. Seed juga bisa dijalankan manual: `docker compose -f compose.prod.yaml exec app npx prisma db seed`.
+
+### Login gagal padahal `.env` sudah diisi
+
+1. Cek log seed (perintah di atas). Jika tidak ada baris `[seed]`, image lama masih dipakai: jalankan `docker compose -f compose.prod.yaml up -d --build`.
+2. Cek nilai yang dibaca container: `docker compose -f compose.prod.yaml exec app sh -c 'echo "[$SEED_SUPERADMIN_EMAIL]"'`. Email dibandingkan tanpa membedakan huruf besar/kecil dan spasi di tepi dihapus.
+3. Karakter `$` di nilai `.env` ditafsirkan Docker Compose sebagai variabel. Tulis `$$` untuk satu `$` (atau hindari `$`), lalu recreate container. Hindari juga tanda kutip di sekitar nilai kecuali diperlukan.
+4. Pesan "Terlalu banyak percobaan gagal" berarti pembatas login aktif (10 gagal per 15 menit per email). Tunggu 15 menit atau restart: `docker compose -f compose.prod.yaml restart app`.
+5. Pesan "Email atau kata sandi salah" berarti akun tidak ada atau kata sandi berbeda dari yang tersimpan (lihat `SEED_SUPERADMIN_RESET_PASSWORD` di atas).
 
 ## 8. Verifikasi
 

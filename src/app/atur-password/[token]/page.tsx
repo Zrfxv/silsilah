@@ -1,4 +1,5 @@
 import { checkToken } from "@/lib/password-setup";
+import { AuthShell } from "@/components/auth/ui";
 import { SetPasswordForm } from "./form";
 
 const messages = {
@@ -13,9 +14,15 @@ export default async function AturPasswordPage({ params }: { params: Promise<{ t
   const { token } = await params;
   const state = await checkToken(token);
   return (
-    <main style={{ maxWidth: 360, margin: "4rem auto", padding: "0 1rem" }}>
-      <h1>Atur Kata Sandi</h1>
-      {state === "valid" ? <SetPasswordForm token={token} /> : <p role="alert">{messages[state]}</p>}
-    </main>
+    <AuthShell title="Atur Kata Sandi" subtitle={state === "valid" ? "Buat kata sandi untuk akun Anda." : undefined}>
+      {state === "valid" ? (
+        <SetPasswordForm token={token} />
+      ) : (
+        <>
+          <div role="alert" className="alert alert-error">{messages[state]}</div>
+          <p className="auth-footer"><a className="auth-link" href="/login">Ke halaman masuk</a></p>
+        </>
+      )}
+    </AuthShell>
   );
 }

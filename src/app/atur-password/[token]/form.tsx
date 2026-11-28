@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { ErrorAlert, PasswordField, SubmitButton } from "@/components/auth/ui";
 
 export function SetPasswordForm({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -12,32 +14,40 @@ export function SetPasswordForm({ token }: { token: string }) {
     const form = new FormData(e.currentTarget);
     const password = String(form.get("password") ?? "");
     if (password !== String(form.get("confirm") ?? "")) {
-      setError("Konfirmasi kata sandi tidak sama");
+      setError("Konfirmasi kata sandi tidak sama.");
       return;
     }
-    const res = await fetch("/api/password/set", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, password }),
-    });
-    if (res.ok) setDone(true);
-    else setError((await res.json().catch(() => null))?.error ?? "Terjadi kesalahan");
+    setPending(true);
+    try {
+      const res = await fetch("/api/password/set", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      if (res.ok) setDone(true);
+      else setError((await res.json().catch(() => null))?.error ?? "Terjadi kesalahan. Coba lagi.");
+    } catch {
+      setError("Tidak dapat terhubung ke server. Periksa koneksi Anda.");
+    } finally {
+      setPending(false);
+    }
   }
 
-  if (done) return <p>Kata sandi berhasil diatur. <a href="/login">Masuk</a></p>;
+  if (done) {
+    return (
+      <div className="auth-form">
+        <div role="status" className="alert alert-success">Kata sandi berhasil diatur.</div>
+        <a href="/login" className="btn" style={{ textDecoration: "none" }}>Lanjut ke halaman masuk</a>
+      </div>
+    );
+  }
 
   return (
-    <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem" }}>
-      <label>
-        Kata sandi baru
-        <input name="password" type="password" required minLength={8} autoComplete="new-password" style={{ display: "block", width: "100%" }} />
-      </label>
-      <label>
-        Ulangi kata sandi
-        <input name="confirm" type="password" required minLength={8} autoComplete="new-password" style={{ display: "block", width: "100%" }} />
-      </label>
-      {error && <p role="alert" style={{ color: "crimson" }}>{error}</p>}
-      <button type="submit">Simpan</button>
+    <form onSubmit={onSubmit} className="auth-form">
+      <ErrorAlert message={error} />
+      <PasswordField label="Kata sandi baru" name="password" required minLength={8} autoComplete="new-password" hint="Minimal 8 karakter." invalid={!!error} autoFocus />
+      <PasswordField label="Ulangi kata sandi" name="confirm" required minLength={8} autoComplete="new-password" invalid={!!error} />
+      <SubmitButton pending={pending} pendingText="Menyimpan...">Simpan kata sandi</SubmitButton>
     </form>
   );
 }
