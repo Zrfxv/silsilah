@@ -87,6 +87,7 @@ export async function getPersonDetail(actor: Actor, id: string) {
     prisma.person.findUnique({
       where: { id },
       include: {
+        family: { select: { name: true } },
         father: { select: relatedSelect },
         mother: { select: relatedSelect },
         fatherOf: { select: relatedSelect },

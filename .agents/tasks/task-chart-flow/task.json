@@ -1,0 +1,13 @@
+{
+  "task_id": "task-chart-flow",
+  "task_description": "Clearer family chart (marriage link, children under mother, siblings), add people from chart nodes with popup info, large searchable chart on Beranda, path-based adding with role rules, duplicate detection by father's name.",
+  "status": "in_progress",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004",
+    "FEAT-005"
+  ],
+  "blocked_reason": null
+}

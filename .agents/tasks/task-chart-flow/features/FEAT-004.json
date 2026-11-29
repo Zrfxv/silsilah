@@ -1,0 +1,30 @@
+{
+  "id": "FEAT-004",
+  "type": "feat",
+  "description": "Chart UI: shared interactive FamilyChart (pan/zoom/search/popup with person info), new /bagan/[id] page, and a large searchable chart on the Beranda. Depends on FEAT-003 (and uses add options from FEAT-002 for popup buttons, which FEAT-005 wires to the form). Implements section F of design.md except the add form.",
+  "status": "completed",
+  "steps": [
+    "Create src/components/chart/FamilyChart.tsx ('use client') taking the laid-out graph (nodes with x,y, links geometry, add options), actor person id, optional focusId, optional truncated notice. Pan by dragging and zoom with wheel and +/- buttons, 'Pas layar' and 'Ke saya'. Cards are buttons with Avatar, name, nasab, StatusBadge, gender colours (reuse .chart-node classes). Marriage link and child link rendering in SVG (marriage: pink dashed line between spouses with a small ring; child: neutral line from the mother). Legend updated: 'Pernikahan (suami dan istri)', 'Anak di bawah ibu'.",
+    "Search: input with normalized substring match (reuse normalizeName from src/lib/duplicates.ts if FEAT-002 is done, else a local helper) over name and nasab; dropdown of up to 8 matches; choosing one (click or Enter) pans/zooms to the node, highlights it and dims non-matches; clearing resets; message 'Tidak ditemukan di bagan ini'.",
+    "Create src/components/chart/PersonPopup.tsx: accessible dialog (role=dialog, aria-modal, labelled, Esc and backdrop close, focus moved in and restored, scroll lock) fetching GET /api/persons/[id] on open with loading and error states. Shows photo, name, nasab, gender, dates, status badge, family, father, mother, spouses, children, links 'Lihat detail' (/orang/[id]) and 'Pusatkan bagan' (/bagan/[id]). Includes an 'Tambah ke bagan' section with buttons Ayah, Ibu, Pasangan, Anak, Saudara driven by node.add (disabled with visible reason text) and an onAdd(kind) callback prop (FEAT-005 implements the form; here render the callback prop and a placeholder state only if FEAT-005 is not yet done).",
+    "Rewrite src/app/(app)/bagan/[id]/page.tsx to compute the graph and layout on the server (keep up/down/verifiedOnly toolbar and access check) and render FamilyChart. Remove the old Link-per-node approach.",
+    "Home src/app/(app)/page.tsx: keep the stat cards and profile card compact, then add a full-width 'Bagan keluarga' card with FamilyChart of getWholeFamilyGraph (height about 70vh), focus on the actor's own node, a 'Buka layar penuh' link to a new route src/app/(app)/bagan/page.tsx that redirects to /bagan/<own person id> or renders the whole chart full height, and for superadmin a toggle link ?cakupan=semua. Show the guidance banner 'Mulai dari Anda: tambahkan ayah dan ibu' when the actor's person has no parents.",
+    "Add the chart, popup, search and banner styles to src/app/globals.css following existing tokens; print styles keep working; respect prefers-reduced-motion; mobile: popup becomes a bottom sheet.",
+    "Add a small pure helper test if any new pure logic is introduced (e.g. fit-to-view and center-on-node transform maths in src/lib/chart-view.ts with tests in src/lib/__tests__/chart-view.test.ts)."
+  ],
+  "acceptance_criteria": [
+    "/bagan/[id] and Beranda render FamilyChart (next build compiles all routes)",
+    "Search finds nodes by name or nasab and centres them (transform maths unit tested)",
+    "Clicking a card opens a popup with person info and navigation links; Esc closes it",
+    "Add buttons in the popup reflect node.add including disabled reasons",
+    "npm test, tsc and next build pass"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npm test",
+    "npm run build",
+    "Manual (server only): docker compose up, open Beranda, search a name, click a card, check popup and zoom"
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented: src/lib/chart-view.ts (+12 tests in __tests__/chart-view.test.ts: fit, centerOn, zoomAt, panBy, wheelFactor, searchNodes/matchIds using normalizeName), src/lib/chart-data.ts buildChartLayout(actor, graph) fills node.add via availableAdditions (kinshipOf + spouseIdsOf) then layoutGraph, src/components/chart/FamilyChart.tsx (pan, wheel/pinch/keyboard zoom, Pas layar, Ke saya, search with dropdown, dim/highlight, '+' quick button on selected node, start banner), PersonPopup.tsx (dialog, Esc/backdrop, focus trap and restore, scroll lock, fetch /api/persons/[id], add buttons with disabled reasons), rewritten /bagan/[id] page, new /bagan page (whole chart full height, not a redirect), Beranda chart card with 'Buka layar penuh' and superadmin ?cakupan=semua toggle, styles in globals.css (bottom sheet under 640px, print rules, reduced motion is covered by the existing global rule).\nFEAT-005 extension point: PersonPopup/FamilyChart props onAdd(anchorId, kind) (FamilyChart) / onAdd(kind) (popup) and renderAdd(ctx: {anchor, kind, back, close}) => ReactNode rendered inside the popup under 'Tambah ke bagan'. Without renderAdd a placeholder 'Formulir tambah X belum tersedia di sini.' shows. AddKind = father|mother|spouse|child|sibling. After a successful add FEAT-005 should call router.refresh() so the server layout reloads.\nSmall deviation: getPersonDetail now includes family {name} so GET /api/persons/[id] returns the family name for the popup.\nVerification: tsc, npm test (230 pass), npm run build all pass. NOT run: any runtime UI (no browser, no Postgres/Docker), so drag/pinch/wheel behaviour, popup focus handling and the CTE-backed loaders are untested at runtime. Manual steps on a server: docker compose up, seed, open Beranda, drag and wheel the chart, search a name (Enter centres and dims others), click a card (popup, Esc closes, focus returns to card), check disabled add reasons, resize below 640px for the bottom sheet, print preview."
+}

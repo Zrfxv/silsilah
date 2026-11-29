@@ -1,0 +1,20 @@
+{
+  "id": "FEAT-001",
+  "type": "chore",
+  "description": "Baseline: confirm the existing project builds and tests pass before any change. Read .agents/tasks/task-chart-flow/design.md (mandatory for all later features).",
+  "status": "completed",
+  "steps": [
+    "Run npx prisma generate, npx tsc --noEmit, npm test, npm run build in /projects/sandbox/silsilah and record results (expect 94 tests).",
+    "Note any pre-existing failures in findings. Do not change code."
+  ],
+  "acceptance_criteria": [
+    "tsc, npm test and npm run build pass, or pre-existing failures are documented in findings"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npm test",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "Baseline passes with no code changes: prisma generate OK, tsc --noEmit no errors, npm test 7 files / 94 tests passed, npm run build succeeded (routes incl. /bagan/[id] built). No pre-existing failures. No Docker or Postgres in sandbox, so SQL (recursive CTEs) and runtime behaviour were not exercised. design.md is read-only context for later features."
+}
