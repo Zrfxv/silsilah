@@ -16,15 +16,19 @@ import {
   kinshipOf,
   statusAfterEdit,
   type Actor,
-  type RelationType,
 } from "@/lib/policy";
-import type { createPersonSchema, marriageSchema, updatePersonSchema } from "@/lib/schemas";
+import type { createPersonSchema, createRootSchema, marriageSchema, relationSchema, updatePersonSchema } from "@/lib/schemas";
+import { assertAddPath, spouseIdsOf } from "@/lib/paths";
+import { classifyCandidates, hasBlockingCandidate, normalizeName, rankCandidates } from "@/lib/duplicates";
+import { computeNasab } from "@/lib/nasab";
 import { relatedSelect, visibleRelated } from "@/lib/visibility";
 import { deletePhotoFile } from "@/lib/photo-store";
 import { uploadDir } from "@/lib/photo";
 import { ServiceError, audit, loadLinks } from "./common";
 
 type PersonInput = z.output<typeof createPersonSchema>;
+type RelationInput = z.output<typeof relationSchema>;
+type RootInput = z.output<typeof createRootSchema>;
 
 async function assertFamilyExists(familyId: string | null | undefined) {
   if (!familyId) return;
@@ -180,15 +184,72 @@ async function mailSetup(userId: string | null) {
   }
 }
 
-export async function createPerson(actor: Actor, input: PersonInput) {
+/**
+ * "Akar pohon baru": the only way to create a person without an anchor. Admins only;
+ * members always add people through addRelation. Runs the same duplicate check.
+ */
+export async function createPerson(actor: Actor, input: RootInput) {
   if (actor.role === "member") throw new ServiceError(403, "Anggota menambah orang melalui relasi");
   if (actor.role === "family_admin" && !(input.familyId && actor.adminFamilyIds.includes(input.familyId))) {
     throw new ServiceError(403, "Anda bukan admin keluarga ini");
   }
   await assertFamilyExists(input.familyId);
-  const { person, userId } = await prisma.$transaction((tx) => insertPerson(tx, actor, input));
+  const { fatherName, confirmNew, ...personInput } = input;
+  if (!confirmNew) await assertNoBlockingDuplicates(actor, personInput, fatherName);
+  const { person, userId } = await prisma.$transaction((tx) => insertPerson(tx, actor, personInput));
   await mailSetup(userId);
   return person;
+}
+
+export interface DuplicateQuery {
+  fullName: string;
+  fatherName?: string | null;
+  gender?: "L" | "P" | null;
+}
+
+/**
+ * Same-name people the actor may view, ranked match > unknown > needs_father > different.
+ * Prefilters in Prisma on the first name token, then the pure classifier finishes the job.
+ * Hidden people are removed before classification, so they never leak or block.
+ */
+export async function findDuplicateCandidates(actor: Actor, q: DuplicateQuery) {
+  const token = normalizeName(q.fullName).split(" ")[0];
+  if (!token) return [];
+  const [rows, links] = await Promise.all([
+    prisma.person.findMany({
+      where: { fullName: { contains: token, mode: "insensitive" }, ...(q.gender ? { gender: q.gender } : {}) },
+      take: 200,
+      include: { father: { select: relatedSelect } },
+    }),
+    loadLinks(),
+  ]);
+  const viewable = rows.filter((p) => canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)));
+  const candidates = viewable.map((p) => {
+    const father = visibleRelated(actor, p.father, links);
+    return {
+      id: p.id,
+      fullName: p.fullName,
+      gender: p.gender,
+      photo: p.photo,
+      status: p.status,
+      birthYear: p.birthDate ? p.birthDate.getUTCFullYear() : null,
+      fatherName: father?.fullName ?? null,
+      nasab: computeNasab({ gender: p.gender }, father),
+    };
+  });
+  return rankCandidates(classifyCandidates({ fullName: q.fullName, fatherName: q.fatherName }, candidates)).slice(0, 10);
+}
+
+async function assertNoBlockingDuplicates(actor: Actor, input: PersonInput, fatherName: string | null | undefined) {
+  const candidates = await findDuplicateCandidates(actor, { fullName: input.fullName, fatherName, gender: input.gender });
+  if (hasBlockingCandidate(candidates)) {
+    throw new ServiceError(
+      409,
+      `Sudah ada orang bernama ${input.fullName}. Pastikan dengan nama ayahnya.`,
+      "DUPLICATE_CANDIDATES",
+      { candidates },
+    );
+  }
 }
 
 export async function updatePerson(actor: Actor, id: string, input: z.output<typeof updatePersonSchema>) {
@@ -260,63 +321,185 @@ export async function deletePerson(actor: Actor, id: string) {
   return { ok: true };
 }
 
-export async function addRelation(
-  actor: Actor,
-  anchorId: string,
-  type: Exclude<RelationType, "spouse">,
-  input: PersonInput,
-) {
+/** Creates the Marriage row when a person has both parents and nothing joins them yet. */
+async function ensureMarriage(tx: Prisma.TransactionClient, fatherId: string | null, motherId: string | null) {
+  if (!fatherId || !motherId) return;
+  const exists = await tx.marriage.findFirst({ where: { husbandId: fatherId, wifeId: motherId }, select: { id: true } });
+  if (!exists) await tx.marriage.create({ data: { husbandId: fatherId, wifeId: motherId, status: "married" } });
+}
+
+/** Loads a person the actor may view, or fails like a missing record (no leak of hidden people). */
+async function getViewable(actor: Actor, id: string, links: Awaited<ReturnType<typeof loadLinks>>): Promise<Person> {
+  const p = await prisma.person.findUnique({ where: { id } });
+  if (!p || !canViewPerson(actor, p, kinshipOf(actor.personId, id, links))) {
+    throw new ServiceError(404, "Orang tidak ditemukan");
+  }
+  return p;
+}
+
+function assertLinkable(actor: Actor, target: Person, anchor: Person) {
+  if (!canLinkExisting(actor, target, anchor)) throw new ServiceError(403, "Tidak boleh menautkan orang ini");
+}
+
+/** Sets a parent field on an existing child after the cycle check; conflicts are 409. */
+async function assertCanSetParent(child: Person, parent: Person) {
+  const field = parent.gender === "L" ? "fatherId" : "motherId";
+  if (child[field] && child[field] !== parent.id) {
+    throw new ServiceError(409, parent.gender === "L" ? "Ayah sudah ada" : "Ibu sudah ada");
+  }
+  if (await wouldCreateCycle(child.id, parent.id)) {
+    throw new ServiceError(409, "Relasi ini membuat silsilah berputar (siklus)");
+  }
+}
+
+/**
+ * Adds a relation to an existing anchor. Nothing is created without an origin and no
+ * placeholder people are made: the flow rules live in paths.ts (shared with the chart UI).
+ * With `existingPersonId` an existing person is linked instead of created.
+ */
+export async function addRelation(actor: Actor, anchorId: string, input: RelationInput) {
+  const { type } = input;
   const anchor = await getPerson(anchorId);
   const links = await loadLinks();
   const kin = kinshipOf(actor.personId, anchorId, links);
-  if (!canAddRelation(actor, anchor, kin, type)) throw new ServiceError(403, "Tidak boleh menambah relasi ini");
-  // Members cannot choose a family: relatives inherit the anchor's family.
-  const familyId = actor.role === "member" ? anchor.familyId : (input.familyId ?? anchor.familyId);
-  if (familyId !== anchor.familyId) {
-    if (!canAssignFamily(actor, null, familyId)) throw new ServiceError(403, "Anda bukan admin keluarga ini");
-    await assertFamilyExists(familyId);
+
+  const [marriages, children] = await Promise.all([
+    prisma.marriage.findMany({
+      where: { OR: [{ husbandId: anchorId }, { wifeId: anchorId }] },
+      select: { husbandId: true, wifeId: true },
+    }),
+    prisma.person.findMany({ where: { OR: [{ fatherId: anchorId }, { motherId: anchorId }] }, select: { fatherId: true, motherId: true } }),
+  ]);
+  const spouseIds = spouseIdsOf(anchorId, marriages, children);
+
+  const existing = input.existingPersonId ? await getViewable(actor, input.existingPersonId, links) : null;
+  // A spouse always has the opposite gender; a parent's gender picks father or mother.
+  const newGender: "L" | "P" | undefined = existing
+    ? existing.gender
+    : type === "spouse"
+      ? anchor.gender === "L" ? "P" : "L"
+      : input.person?.gender;
+  const check = assertAddPath(actor, anchor, kin, type, { spouseCount: spouseIds.length }, type === "parent" ? newGender : undefined);
+  if (!check.ok) throw new ServiceError(check.status, check.message);
+  if (existing) assertLinkable(actor, existing, anchor);
+  if (existing && existing.id === anchorId) throw new ServiceError(400, "Tidak bisa menautkan orang ke dirinya sendiri");
+
+  // Co-parent for a child: must already be a spouse of the anchor, of the opposite gender.
+  let otherParent: Person | null = null;
+  if (type === "child") {
+    let otherId = input.otherParentId ?? null;
+    if (!otherId) {
+      if (spouseIds.length === 1) otherId = spouseIds[0];
+      else if (anchor.gender === "L") throw new ServiceError(400, "Pilih ibu dari anak ini");
+    }
+    if (otherId) {
+      if (!spouseIds.includes(otherId)) throw new ServiceError(400, "Orang tua lainnya harus pasangan dari orang ini");
+      otherParent = await getViewable(actor, otherId, links);
+      if (otherParent.gender === anchor.gender) throw new ServiceError(400, "Orang tua lainnya harus berjenis kelamin berbeda");
+    }
   }
-  const data: PersonInput = { ...input, familyId };
+
+  let data: PersonInput | null = null;
+  if (!existing) {
+    const person = input.person as PersonInput;
+    // Members cannot choose a family: relatives inherit the anchor's family.
+    const familyId = actor.role === "member" ? anchor.familyId : (person.familyId ?? anchor.familyId);
+    if (familyId !== anchor.familyId) {
+      if (!canAssignFamily(actor, null, familyId)) throw new ServiceError(403, "Anda bukan admin keluarga ini");
+      await assertFamilyExists(familyId);
+    }
+    data = { ...person, gender: newGender ?? person.gender, familyId };
+    if (!input.confirmNew) {
+      // The relation often fixes the new person's father: use that name instead of asking.
+      let fatherName: string | null | undefined = input.fatherName;
+      if (type === "child") {
+        const father = anchor.gender === "L" ? anchor : otherParent;
+        if (father) fatherName = father.fullName;
+      } else if (type === "sibling" && anchor.fatherId) {
+        fatherName = (await getPerson(anchor.fatherId)).fullName;
+      }
+      await assertNoBlockingDuplicates(actor, data, fatherName);
+    }
+  }
+
+  const childFields = (): { fatherId: string | null; motherId: string | null } =>
+    anchor.gender === "L"
+      ? { fatherId: anchorId, motherId: otherParent?.id ?? null }
+      : { motherId: anchorId, fatherId: otherParent?.id ?? null };
+
+  if (existing) {
+    // Pre-flight checks that need the database, before opening the transaction.
+    if (type === "parent") await assertCanSetParent(anchor, existing);
+    if (type === "child") {
+      const f = childFields();
+      if (f.fatherId) await assertCanSetParent(existing, f.fatherId === anchorId ? anchor : (otherParent as Person));
+      if (f.motherId) await assertCanSetParent(existing, f.motherId === anchorId ? anchor : (otherParent as Person));
+    }
+    if (type === "sibling") {
+      for (const pid of [anchor.fatherId, anchor.motherId]) {
+        if (pid) await assertCanSetParent(existing, await getPerson(pid));
+      }
+    }
+    if (type === "spouse") {
+      if (existing.gender === anchor.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
+      if (spouseIds.includes(existing.id)) throw new ServiceError(409, "Sudah menjadi pasangan");
+    }
+  }
 
   const result = await prisma.$transaction(async (tx) => {
-    if (type === "parent") {
-      const field = data.gender === "L" ? "fatherId" : "motherId";
-      if (anchor[field]) {
-        throw new ServiceError(409, data.gender === "L" ? "Ayah sudah ada" : "Ibu sudah ada");
+    if (existing) {
+      if (type === "parent") {
+        const field = existing.gender === "L" ? "fatherId" : "motherId";
+        await markEdited(tx, actor, anchor, { [field]: existing.id });
+        const other = field === "fatherId" ? anchor.motherId : anchor.fatherId;
+        await ensureMarriage(tx, field === "fatherId" ? existing.id : other, field === "fatherId" ? other : existing.id);
+      } else if (type === "child") {
+        const f = childFields();
+        await markEdited(tx, actor, existing, { fatherId: f.fatherId ?? existing.fatherId, motherId: f.motherId ?? existing.motherId });
+        await ensureMarriage(tx, f.fatherId ?? existing.fatherId, f.motherId ?? existing.motherId);
+      } else if (type === "sibling") {
+        const fatherId = existing.fatherId ?? anchor.fatherId;
+        const motherId = existing.motherId ?? anchor.motherId;
+        await markEdited(tx, actor, existing, { fatherId, motherId });
+        await ensureMarriage(tx, fatherId, motherId);
+      } else {
+        const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, existing.id] : [existing.id, anchorId];
+        await tx.marriage.create({ data: { husbandId, wifeId, status: "married" } });
+        await markEdited(tx, actor, existing);
       }
-      const created = await insertPerson(tx, actor, data);
+      return { person: existing, userId: null as string | null, linked: true };
+    }
+    const d = data as PersonInput;
+    if (type === "parent") {
+      const field = d.gender === "L" ? "fatherId" : "motherId";
+      const created = await insertPerson(tx, actor, d);
       // a brand new person cannot be an ancestor of anything yet, so no cycle is possible here
       await markEdited(tx, actor, anchor, { [field]: created.person.id });
-      return created;
+      const other = field === "fatherId" ? anchor.motherId : anchor.fatherId;
+      await ensureMarriage(tx, field === "fatherId" ? created.person.id : other, field === "fatherId" ? other : created.person.id);
+      return { ...created, linked: false };
     }
     if (type === "child") {
-      const parentField = anchor.gender === "L" ? "fatherId" : "motherId";
-      return insertPerson(tx, actor, data, { [parentField]: anchorId });
+      const f = childFields();
+      const created = await insertPerson(tx, actor, d, f);
+      await ensureMarriage(tx, f.fatherId, f.motherId);
+      return { ...created, linked: false };
     }
-    // sibling: make sure parents exist, creating placeholders so the sibling can be linked
-    let fatherId = anchor.fatherId;
-    let motherId = anchor.motherId;
-    const placeholder = (gender: "L" | "P"): PersonInput => ({
-      fullName: `${gender === "L" ? "Ayah" : "Ibu"} dari ${anchor.fullName}`,
-      gender,
-      birthDate: null,
-      deathDate: null,
-      phone: null,
-      notes: "Dibuat otomatis saat menambah saudara",
-      familyId: data.familyId,
-      email: null,
-    });
-    if (!fatherId) {
-      fatherId = (await insertPerson(tx, actor, placeholder("L"))).person.id;
+    if (type === "sibling") {
+      const created = await insertPerson(tx, actor, d, { fatherId: anchor.fatherId, motherId: anchor.motherId });
+      await ensureMarriage(tx, anchor.fatherId, anchor.motherId);
+      return { ...created, linked: false };
     }
-    if (!motherId) {
-      motherId = (await insertPerson(tx, actor, placeholder("P"))).person.id;
-    }
-    if (fatherId !== anchor.fatherId || motherId !== anchor.motherId) {
-      await markEdited(tx, actor, anchor, { fatherId, motherId });
-    }
-    return insertPerson(tx, actor, data, { fatherId, motherId });
+    // spouse: the person and the marriage are created together
+    const created = await insertPerson(tx, actor, d);
+    const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, created.person.id] : [created.person.id, anchorId];
+    await tx.marriage.create({ data: { husbandId, wifeId, status: "married" } });
+    return { ...created, linked: false };
   });
+  if (result.linked) {
+    await audit(actor, "person.link", "Person", anchorId, { type, linkedId: result.person.id });
+    return getPerson(result.person.id);
+  }
   await mailSetup(result.userId);
   return result.person;
 }
@@ -327,13 +510,18 @@ export async function setParent(actor: Actor, childId: string, parentId: string)
   const kin = kinshipOf(actor.personId, childId, await loadLinks());
   if (!canAddRelation(actor, child, kin, "parent")) throw new ServiceError(403, "Tidak boleh menambah relasi ini");
   // Linking to an existing person must not hand the actor rights over someone else's record.
-  if (!canLinkExisting(actor, parent)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai orang tua");
+  if (!canLinkExisting(actor, parent, child)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai orang tua");
   if (await wouldCreateCycle(childId, parentId)) {
     throw new ServiceError(409, "Relasi ini membuat silsilah berputar (siklus)");
   }
   const field = parent.gender === "L" ? "fatherId" : "motherId";
   if (child[field]) throw new ServiceError(409, parent.gender === "L" ? "Ayah sudah ada" : "Ibu sudah ada");
-  await prisma.$transaction((tx) => markEdited(tx, actor, child, { [field]: parentId }));
+  await prisma.$transaction(async (tx) => {
+    await markEdited(tx, actor, child, { [field]: parentId });
+    const fatherId = field === "fatherId" ? parentId : child.fatherId;
+    const motherId = field === "motherId" ? parentId : child.motherId;
+    await ensureMarriage(tx, fatherId, motherId);
+  });
   await audit(actor, "person.setParent", "Person", childId, { parentId });
   return getPerson(childId);
 }
@@ -343,7 +531,7 @@ export async function addMarriage(actor: Actor, personId: string, input: z.outpu
   const kin = kinshipOf(actor.personId, personId, await loadLinks());
   if (!canAddRelation(actor, person, kin, "spouse")) throw new ServiceError(403, "Tidak boleh menambah pernikahan");
   const spouse = await getPerson(input.spouseId);
-  if (!canLinkExisting(actor, spouse)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai pasangan");
+  if (!canLinkExisting(actor, spouse, person)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai pasangan");
   if (spouse.gender === person.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
   const [husband, wife] = person.gender === "L" ? [person, spouse] : [spouse, person];
   const marriage = await prisma.marriage.create({

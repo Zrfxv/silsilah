@@ -35,7 +35,7 @@ const root: Actor = { userId: "u3", personId: "root", role: "superadmin", adminF
 describe("kinshipOf", () => {
   const people = new Map<string, PersonLink>(
     [
-      { id: "gf", fatherId: null, motherId: null },
+      { id: "gf", fatherId: "ggf", motherId: null },
       { id: "dad", fatherId: "gf", motherId: null },
       { id: "me", fatherId: "dad", motherId: "mom" },
       { id: "mom", fatherId: null, motherId: null },
@@ -43,6 +43,8 @@ describe("kinshipOf", () => {
       { id: "kid", fatherId: "me", motherId: null },
       { id: "uncle", fatherId: "gf", motherId: null },
       { id: "far", fatherId: null, motherId: null },
+      { id: "ggf", fatherId: "gggf", motherId: null },
+      { id: "gggf", fatherId: null, motherId: null },
     ].map((p) => [p.id, p]),
   );
   it.each([
@@ -50,6 +52,8 @@ describe("kinshipOf", () => {
     ["dad", "parent"],
     ["mom", "parent"],
     ["gf", "grandparent"],
+    ["ggf", "ancestor"],
+    ["gggf", "ancestor"],
     ["sis", "sibling"],
     ["kid", "child"],
     ["uncle", "other"],
@@ -62,15 +66,15 @@ describe("kinshipOf", () => {
 
 describe("canAddRelation", () => {
   const anchor = { familyId: "f1" };
-  const kins: Kin[] = ["self", "parent", "grandparent", "sibling", "child", "other"];
+  const kins: Kin[] = ["self", "parent", "grandparent", "ancestor", "sibling", "child", "other"];
   const rels: RelationType[] = ["parent", "sibling", "child", "spouse"];
 
   it("member matrix", () => {
     for (const kin of kins) {
       for (const rel of rels) {
         let expected = false;
-        if (kin === "self") expected = rel !== "spouse";
-        if (kin === "parent") expected = rel === "parent";
+        if (kin === "self") expected = true;
+        if (kin === "parent" || kin === "grandparent" || kin === "ancestor") expected = rel !== "sibling";
         expect(canAddRelation(member, anchor, kin, rel), `${kin}/${rel}`).toBe(expected);
       }
     }

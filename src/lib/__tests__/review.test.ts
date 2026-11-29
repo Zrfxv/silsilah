@@ -31,14 +31,27 @@ describe("canVerify with last editor", () => {
 });
 
 describe("canLinkExisting", () => {
-  it("members only link people they created", () => {
-    expect(canLinkExisting(member, { familyId: null, createdBy: "other" })).toBe(false);
-    expect(canLinkExisting(member, { familyId: null, createdBy: "u1" })).toBe(true);
+  const anchor = { familyId: "f1" };
+  const t = (o: Partial<{ familyId: string | null; createdBy: string | null; status: "pending" | "verified" }>) => ({
+    familyId: null as string | null,
+    createdBy: "other" as string | null,
+    status: "pending" as "pending" | "verified",
+    ...o,
+  });
+  it("members link people they created", () => {
+    expect(canLinkExisting(member, t({}), { familyId: null })).toBe(false);
+    expect(canLinkExisting(member, t({ createdBy: "u1" }), { familyId: null })).toBe(true);
+  });
+  it("members link verified people of the anchor's family only", () => {
+    expect(canLinkExisting(member, t({ familyId: "f1", status: "verified" }), anchor)).toBe(true);
+    expect(canLinkExisting(member, t({ familyId: "f1", status: "pending" }), anchor)).toBe(false);
+    expect(canLinkExisting(member, t({ familyId: "f2", status: "verified" }), anchor)).toBe(false);
+    expect(canLinkExisting(member, t({ familyId: null, status: "verified" }), { familyId: null })).toBe(false);
   });
   it("family admin is limited to own families", () => {
-    expect(canLinkExisting(admin, { familyId: "f2", createdBy: "x" })).toBe(false);
-    expect(canLinkExisting(admin, { familyId: "f1", createdBy: "x" })).toBe(true);
-    expect(canLinkExisting(root, { familyId: "f2", createdBy: "x" })).toBe(true);
+    expect(canLinkExisting(admin, t({ familyId: "f2" }), anchor)).toBe(false);
+    expect(canLinkExisting(admin, t({ familyId: "f1" }), anchor)).toBe(true);
+    expect(canLinkExisting(root, t({ familyId: "f2" }), anchor)).toBe(true);
   });
 });
 

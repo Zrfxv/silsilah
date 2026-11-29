@@ -54,9 +54,38 @@ export const resendSetupSchema = z.object({
   email: z.string().trim().toLowerCase().email("Email tidak valid").nullish(),
 });
 
-export const relationSchema = z.object({
-  type: z.enum(["parent", "sibling", "child"]),
-  person: createPersonSchema,
+const fatherNameField = z
+  .string()
+  .max(200)
+  .nullish()
+  .transform((v) => (v && v.trim() ? v.trim() : null));
+
+/** "Akar pohon baru" (admins only) with the same duplicate answers as relations. */
+export const createRootSchema = createPersonSchema.extend({
+  fatherName: fatherNameField,
+  confirmNew: z.boolean().optional(),
+});
+
+/**
+ * Relation payload. The old shape {type, person} still works. `existingPersonId` links an
+ * existing person instead of creating one; `confirmNew` answers a duplicate warning;
+ * `fatherName` is only used for the duplicate check and never stored.
+ */
+export const relationSchema = z
+  .object({
+    type: z.enum(["parent", "sibling", "child", "spouse"]),
+    person: createPersonSchema.optional(),
+    otherParentId: z.string().min(1).max(100).nullish(),
+    existingPersonId: z.string().min(1).max(100).nullish(),
+    confirmNew: z.boolean().optional(),
+    fatherName: fatherNameField,
+  })
+  .refine((v) => !!v.person || !!v.existingPersonId, { message: "Data orang wajib diisi", path: ["person"] });
+
+export const duplicatesQuerySchema = z.object({
+  name: z.string().trim().min(1, "Nama wajib diisi").max(200),
+  fatherName: fatherNameField,
+  gender: z.enum(["L", "P"]).nullish(),
 });
 
 export const marriageSchema = z.object({

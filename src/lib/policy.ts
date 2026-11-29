@@ -2,7 +2,7 @@
 
 export type Role = "superadmin" | "family_admin" | "member";
 export type PersonStatus = "draft" | "pending" | "verified" | "rejected";
-export type Kin = "self" | "parent" | "grandparent" | "sibling" | "child" | "other";
+export type Kin = "self" | "parent" | "grandparent" | "ancestor" | "sibling" | "child" | "other";
 export type RelationType = "parent" | "sibling" | "child" | "spouse";
 
 export interface Actor {
@@ -37,6 +37,19 @@ export function kinshipOf(actorPersonId: string, targetId: string, people: Map<s
   for (const pid of actorParents) {
     if (parentsOf(people.get(pid)).includes(targetId)) return "grandparent";
   }
+  // Great-grandparents and further up: walk the parent chain (bounded, cycle-safe).
+  const seen = new Set<string>([actorPersonId]);
+  let level = actorParents.flatMap((pid) => parentsOf(people.get(pid)));
+  for (let depth = 3; level.length && depth < 200; depth++) {
+    const next: string[] = [];
+    for (const id of level) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (id === targetId) return "ancestor";
+      next.push(...parentsOf(people.get(id)));
+    }
+    level = next;
+  }
   return "other";
 }
 
@@ -49,9 +62,10 @@ function hasFullAccess(actor: Actor, familyId: string | null | undefined): boole
 }
 
 /**
- * Whether the actor may add a relation of `relation` to an anchor person.
- * Members: parents, grandparents (parent of a parent), siblings, children of themselves only.
- * Spouse (marriage) is reserved for admins.
+ * Whether the actor may add a relation of `relation` to an anchor person (role limits only;
+ * the add-flow rules live in paths.ts).
+ * Members: self -> parent, sibling, child, spouse. Parents, grandparents and further ancestors
+ * -> parent, child, spouse (a child of a grandparent is an uncle or aunt). Nothing else.
  */
 export function canAddRelation(
   actor: Actor,
@@ -61,8 +75,10 @@ export function canAddRelation(
 ): boolean {
   if (hasFullAccess(actor, anchor.familyId)) return true;
   if (actor.role !== "member") return false;
-  if (anchorKin === "self") return relation === "parent" || relation === "sibling" || relation === "child";
-  if (anchorKin === "parent") return relation === "parent";
+  if (anchorKin === "self") return true;
+  if (anchorKin === "parent" || anchorKin === "grandparent" || anchorKin === "ancestor") {
+    return relation === "parent" || relation === "child" || relation === "spouse";
+  }
   return false;
 }
 
@@ -100,14 +116,18 @@ export function canVerify(
 }
 
 /**
- * Whether the actor may attach an existing person (as parent or spouse) to another record.
+ * Whether the actor may attach an existing person (as parent, child, sibling or spouse) to `anchor`.
  * Kinship is not enough, otherwise linking would grant rights over arbitrary people.
+ * Allowed: admins with full access over the target, its creator, or a verified person
+ * who belongs to the same (non-empty) family as the anchor.
  */
 export function canLinkExisting(
   actor: Actor,
-  target: { familyId: string | null; createdBy: string | null },
+  target: { familyId: string | null; createdBy: string | null; status: PersonStatus },
+  anchor: { familyId: string | null },
 ): boolean {
-  return hasFullAccess(actor, target.familyId) || target.createdBy === actor.userId;
+  if (hasFullAccess(actor, target.familyId) || target.createdBy === actor.userId) return true;
+  return target.status === "verified" && !!target.familyId && target.familyId === anchor.familyId;
 }
 
 /** Unverified records are visible only to people who can edit or verify them. */

@@ -9,6 +9,8 @@ export class ServiceError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
+    public data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -62,7 +64,9 @@ export async function handle(fn: () => Promise<unknown>, successStatus = 200): P
   try {
     return NextResponse.json(await fn(), { status: successStatus });
   } catch (e) {
-    if (e instanceof ServiceError) return NextResponse.json({ error: e.message }, { status: e.status });
+    if (e instanceof ServiceError) {
+      return NextResponse.json({ error: e.message, ...(e.code ? { code: e.code } : {}), ...e.data }, { status: e.status });
+    }
     if (e instanceof ZodError) {
       return NextResponse.json({ error: e.issues[0]?.message ?? "Data tidak valid" }, { status: 400 });
     }
