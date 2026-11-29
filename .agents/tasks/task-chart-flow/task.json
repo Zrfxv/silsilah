@@ -1,7 +1,7 @@
 {
   "task_id": "task-chart-flow",
   "task_description": "Clearer family chart (marriage link, children under mother, siblings), add people from chart nodes with popup info, large searchable chart on Beranda, path-based adding with role rules, duplicate detection by father's name.",
-  "status": "in_progress",
+  "status": "completed",
   "feature_order": [
     "FEAT-001",
     "FEAT-002",
@@ -9,5 +9,12 @@
     "FEAT-004",
     "FEAT-005"
   ],
-  "blocked_reason": null
+  "blocked_reason": null,
+  "verification": {
+    "build": "pass",
+    "tests": "pass",
+    "test_quality": "pass",
+    "docker_build": "skipped",
+    "summary": "tsc clean, 282 tests pass, next build passes. Docker/Postgres unavailable: SQL, Prisma queries, migrations and UI runtime not executed. Semantic review v3 APPROVED (v1 and v2 NEEDS_CHANGES, fixed). Known open items listed in review v3: rejected-anchor status with keepStatus, family_admin parent add no longer re-queues, canDeleteMarriage creator clause, parent-slot lock by pending parent, full-table scans for same-name lookup."
+  }
 }
