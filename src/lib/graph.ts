@@ -21,6 +21,10 @@ export interface GraphMarriage {
   id: string;
   husbandId: string;
   wifeId: string;
+  /** Used only to choose between several rows of the same couple (remarriage). */
+  status?: string;
+  startDate?: Date | string | null;
+  createdAt?: Date | string | null;
 }
 
 export interface GraphNode {
@@ -91,6 +95,29 @@ function toNode(p: GraphPerson, byId: Map<string, GraphPerson>, level: number, i
  * - Spouse edges come from Marriage rows; a father and mother of any person that have no Marriage
  *   row get an implicit spouse edge, so legacy data stays connected.
  */
+function time(v: Date | string | null | undefined): number {
+  return v ? new Date(v).getTime() || 0 : 0;
+}
+
+/** One marriage per couple: the same couple may have several rows, prefer "married", else the latest. */
+export function dedupeMarriages(marriages: GraphMarriage[]): GraphMarriage[] {
+  const best = new Map<string, GraphMarriage>();
+  const rank = (m: GraphMarriage) => [m.status === "married" ? 1 : 0, time(m.startDate), time(m.createdAt)];
+  for (const m of marriages) {
+    const key = `${m.husbandId}:${m.wifeId}`;
+    const cur = best.get(key);
+    if (!cur) {
+      best.set(key, m);
+      continue;
+    }
+    const a = rank(m);
+    const b = rank(cur);
+    const better = a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] !== b[2] ? a[2] > b[2] : m.id > cur.id;
+    if (better) best.set(key, m);
+  }
+  return [...best.values()];
+}
+
 function buildEdges(
   people: GraphPerson[],
   marriages: GraphMarriage[],
@@ -100,7 +127,7 @@ function buildEdges(
 ): GraphEdge[] {
   const edges: GraphEdge[] = [];
   const married = new Set<string>();
-  for (const m of marriages) {
+  for (const m of dedupeMarriages(marriages)) {
     if (!included.has(m.husbandId) || !included.has(m.wifeId)) continue;
     married.add(`${m.husbandId}:${m.wifeId}`);
     edges.push({ id: `spouse:${m.id}`, type: "spouse", source: m.husbandId, target: m.wifeId, marriageId: m.id, implicit: false });

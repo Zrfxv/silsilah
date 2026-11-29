@@ -349,8 +349,17 @@ export async function deletePerson(actor: Actor, id: string) {
 /** Creates the Marriage row when a person has both parents and nothing joins them yet. */
 async function ensureMarriage(tx: Prisma.TransactionClient, fatherId: string | null, motherId: string | null) {
   if (!fatherId || !motherId) return;
-  // The unique (husbandId, wifeId) index plus skipDuplicates makes concurrent calls safe.
-  await tx.marriage.createMany({ data: [{ husbandId: fatherId, wifeId: motherId, status: "married" }], skipDuplicates: true });
+  await createMarriageIfAbsent(tx, fatherId, motherId);
+}
+
+/**
+ * Creates a married row unless the couple already has one. There is no unique index (a couple may
+ * legitimately have several rows, e.g. a remarriage), so a rare double submit can still insert a
+ * duplicate row. The chart shows one link per couple, so that is harmless.
+ */
+async function createMarriageIfAbsent(tx: Prisma.TransactionClient, husbandId: string, wifeId: string) {
+  const found = await tx.marriage.findFirst({ where: { husbandId, wifeId }, select: { id: true } });
+  if (!found) await tx.marriage.create({ data: { husbandId, wifeId, status: "married" } });
 }
 
 /** Loads a person the actor may view, or fails like a missing record (no leak of hidden people). */
@@ -530,7 +539,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
       } else {
         const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, existing.id] : [existing.id, anchorId];
         // Marrying someone changes no field of that person, so their verified status stays.
-        await tx.marriage.createMany({ data: [{ husbandId, wifeId, status: "married" }], skipDuplicates: true });
+        await createMarriageIfAbsent(tx, husbandId, wifeId);
       }
       return { person: existing, userId: null as string | null, linked: true };
     }
@@ -558,7 +567,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
     // spouse: the person and the marriage are created together
     const created = await insertPerson(tx, actor, d);
     const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, created.person.id] : [created.person.id, anchorId];
-    await tx.marriage.createMany({ data: [{ husbandId, wifeId, status: "married" }], skipDuplicates: true });
+    await createMarriageIfAbsent(tx, husbandId, wifeId);
     return { ...created, linked: false };
   });
   if (result.linked) {

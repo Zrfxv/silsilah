@@ -124,7 +124,6 @@ model Marriage {
   husband Person @relation("Husband", fields: [husbandId], references: [id], onDelete: Cascade)
   wife    Person @relation("Wife", fields: [wifeId], references: [id], onDelete: Cascade)
 
-  @@unique([husbandId, wifeId])
   @@index([husbandId])
   @@index([wifeId])
 }

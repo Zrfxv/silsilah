@@ -33,7 +33,7 @@ const year = (d: Date | null) => (d ? String(d.getUTCFullYear()) : null);
 async function loadPeople(actor: Actor, ids: string[]) {
   const marriages = await prisma.marriage.findMany({
     where: { OR: [{ husbandId: { in: ids } }, { wifeId: { in: ids } }] },
-    select: { id: true, husbandId: true, wifeId: true },
+    select: { id: true, husbandId: true, wifeId: true, status: true, startDate: true, createdAt: true },
   });
   const spouseIds = marriages.flatMap((m) => [m.husbandId, m.wifeId]);
   const nodeIds = [...new Set([...ids, ...spouseIds])];

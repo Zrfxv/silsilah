@@ -204,3 +204,32 @@ describe("layoutGraph", () => {
     expect(y("me")).toBeLessThan(y("grandkid"));
   });
 });
+
+describe("several Marriage rows for one couple", () => {
+  const spouseEdges = (rows: any[]) =>
+    buildGraph(people, rows, "me", { up: 2, down: 2, verifiedOnly: false }).edges.filter(
+      (e) => e.type === "spouse" && e.source === "me" && e.target === "wife",
+    );
+  it("emits a single spouse edge", () => {
+    const e = spouseEdges([...marriages, { id: "m9", husbandId: "me", wifeId: "wife" }]);
+    expect(e).toHaveLength(1);
+  });
+  it("prefers the married row over an ended one", () => {
+    const e = spouseEdges([
+      { id: "a", husbandId: "me", wifeId: "wife", status: "married", createdAt: "2020-01-01" },
+      { id: "b", husbandId: "me", wifeId: "wife", status: "divorced", createdAt: "2024-01-01" },
+    ]);
+    expect(e.map((x) => x.marriageId)).toEqual(["a"]);
+  });
+  it("otherwise takes the latest row", () => {
+    const e = spouseEdges([
+      { id: "a", husbandId: "me", wifeId: "wife", status: "divorced", startDate: "2010-01-01" },
+      { id: "b", husbandId: "me", wifeId: "wife", status: "divorced", startDate: "2015-01-01" },
+    ]);
+    expect(e.map((x) => x.marriageId)).toEqual(["b"]);
+  });
+  it("dedupes in the whole graph too", () => {
+    const g = buildWholeGraph(people, [...marriages, { id: "m9", husbandId: "me", wifeId: "wife" }], { rootIds: ["me"] });
+    expect(g.edges.filter((e) => e.type === "spouse" && e.source === "me" && e.target === "wife")).toHaveLength(1);
+  });
+});

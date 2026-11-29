@@ -62,20 +62,11 @@ vi.mock("@/lib/db", () => {
     marriage: {
       findMany: async ({ where }: Row) => db.marriages.filter((m) => matches(m, where)),
       create: async ({ data }: Row) => {
-        if (db.marriages.some((m) => m.husbandId === data.husbandId && m.wifeId === data.wifeId)) {
-          throw Object.assign(new Error("unique"), { code: "P2002" });
-        }
         const row = { ...data, id: `m${++db.seq}` };
         db.marriages.push(row);
         return row;
       },
-      createMany: async ({ data }: Row) => {
-        for (const d of data) {
-          if (!db.marriages.some((m) => m.husbandId === d.husbandId && m.wifeId === d.wifeId)) {
-            db.marriages.push({ ...d, id: `m${++db.seq}` });
-          }
-        }
-      },
+      findFirst: async ({ where }: Row) => db.marriages.find((m) => matches(m, where)) ?? null,
     },
     user: { findUnique: async () => null, create: async () => ({ id: "unew" }) },
     family: { findUnique: async ({ where }: Row) => ({ id: where.id }) },
@@ -277,5 +268,11 @@ describe("concurrent changes", () => {
     await addRelation(actor, "me", input("sibling", "Adik", "L"));
     await addRelation(actor, "me", input("sibling", "Adik2", "P", { confirmNew: true }));
     expect(db.marriages.filter((m) => m.husbandId === "dad" && m.wifeId === "mom")).toHaveLength(1);
+  });
+  it("does not add a second row when the couple has one in any status", async () => {
+    db.marriages.push({ id: "old", husbandId: "dad", wifeId: "mom", status: "divorced" });
+    const before = db.marriages.length;
+    await addRelation(actor, "me", input("sibling", "Adik3", "L", { confirmNew: true }));
+    expect(db.marriages.length).toBe(before);
   });
 });
