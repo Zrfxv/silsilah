@@ -28,7 +28,8 @@ Aturan alur:
 - Saudara hanya bisa ditambah bila jangkar punya ayah atau ibu. Orang tua tidak dibuat otomatis. Saudara baru memakai ayah dan ibu jangkar.
 - Anak selalu punya dua orang tua. Dari ibu, ayah dipilih dari pasangannya (opsional, otomatis bila hanya satu). Dari ayah, ibu wajib dipilih dari istrinya; bila belum punya istri, tambahkan istri dulu.
 - Pasangan berjenis kelamin berlawanan dan langsung membuat data pernikahan. Bila seseorang memiliki ayah dan ibu tanpa data pernikahan, pernikahan dibuat otomatis.
-- Menghubungkan ke orang yang sudah ada melewati pemeriksaan siklus dan mengembalikan data terverifikasi ke status menunggu.
+- Menghubungkan ke orang yang sudah ada hanya untuk orang buatan sendiri, kerabat langsung (diri sendiri, orang tua, anak, saudara), atau oleh admin. Penghubungan melewati pemeriksaan siklus, dan data terverifikasi yang diubah kembali ke status menunggu. Pasangan tidak boleh leluhur atau keturunan.
+- Mengganti nama menjalankan pemeriksaan nama kembar yang sama.
 - Admin mengikuti alur yang sama. Satu-satunya pengecualian adalah halaman "Akar pohon baru (admin)" (`/orang/baru`) untuk superadmin dan admin keluarga, yang membuat orang tanpa asal-usul.
 
 Hak anggota biasa menurut hubungan dengan jangkar:
@@ -143,4 +144,4 @@ Tes mencakup logika murni: nasab, kebijakan hak akses, pengecekan siklus, token,
 - Pembatasan laju login dihitung hanya untuk percobaan gagal, per pasangan IP dan email (10 per 15 menit) ditambah batas longgar per email (100). Penghitung disimpan di memori proses; untuk beberapa instance gunakan penyimpanan bersama.
 - Mailpit di compose hanya terikat ke `127.0.0.1` karena kotak masuknya berisi tautan pengaturan kata sandi.
 - Anggota biasa tidak dapat mencatat pasangan atau menautkan orang tua kedua yang dibuat orang lain. Hal ini dilakukan admin keluarga atau superadmin (batasan yang disengaja, lihat catatan tinjauan).
-- Query SQL rekursif di `tree.ts` dan `cycle.ts` serta migrasi `20250102000000_person_updated_by` belum dijalankan di PostgreSQL 16 dalam lingkungan pengembangan ini. Jalankan `npx prisma migrate deploy` dan buka satu bagan sebelum rilis.
+- Query SQL rekursif di `tree.ts` dan `cycle.ts` serta migrasi `20250102000000_person_updated_by` dan `20250103000000_marriage_unique` belum dijalankan di PostgreSQL 16 dalam lingkungan pengembangan ini. Jalankan `npx prisma migrate deploy` dan buka satu bagan sebelum rilis.

@@ -41,10 +41,16 @@ export async function markEdited(tx: Prisma.TransactionClient, actor: Actor, per
   const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
   const requeued = status !== person.status && status === "pending";
   const recordEdit = status === "pending";
-  await tx.person.update({
-    where: { id: person.id },
+  // Parent fields are only written when they still hold the value read earlier, so two
+  // concurrent requests cannot overwrite each other's parent.
+  const guard: Prisma.PersonWhereInput = {};
+  if ("fatherId" in extra) guard.fatherId = person.fatherId;
+  if ("motherId" in extra) guard.motherId = person.motherId;
+  const res = await tx.person.updateMany({
+    where: { id: person.id, ...guard },
     data: { ...extra, status, updatedBy: actor.userId, ...(requeued ? { verifiedBy: null, verifiedAt: null } : {}) },
   });
+  if (res.count !== 1) throw new ServiceError(409, "Data baru saja berubah. Muat ulang halaman lalu coba lagi");
   // Every edit of a pending record is logged so no earlier editor can later approve it.
   if (recordEdit) await tx.verification.create({ data: { personId: person.id, actorId: actor.userId, action: "submit" } });
 }
@@ -206,25 +212,24 @@ export interface DuplicateQuery {
   fullName: string;
   fatherName?: string | null;
   gender?: "L" | "P" | null;
+  /** A person to leave out, used when renaming that person. */
+  excludeId?: string;
 }
 
 /**
  * Same-name people the actor may view, ranked match > unknown > needs_father > different.
- * Prefilters in Prisma on the first name token, then the pure classifier finishes the job.
- * Hidden people are removed before classification, so they never leak or block.
+ * Names are compared in memory after normalization (diacritics, punctuation, case), so no
+ * row cap or loose SQL prefilter can hide a real duplicate. Only the matching rows are loaded
+ * in full. Hidden people are removed before classification, so they never leak or block.
  */
 export async function findDuplicateCandidates(actor: Actor, q: DuplicateQuery) {
-  const token = normalizeName(q.fullName).split(" ")[0];
-  if (!token) return [];
+  const ids = await sameNameIds(q);
+  if (!ids.length) return [];
   const [rows, links] = await Promise.all([
-    prisma.person.findMany({
-      where: { fullName: { contains: token, mode: "insensitive" }, ...(q.gender ? { gender: q.gender } : {}) },
-      take: 200,
-      include: { father: { select: relatedSelect } },
-    }),
+    prisma.person.findMany({ where: { id: { in: ids } }, include: { father: { select: relatedSelect } } }),
     loadLinks(),
   ]);
-  const viewable = rows.filter((p) => canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)));
+  const viewable = rows.filter((p) => p.id !== q.excludeId && canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)));
   const candidates = viewable.map((p) => {
     const father = visibleRelated(actor, p.father, links);
     return {
@@ -241,8 +246,21 @@ export async function findDuplicateCandidates(actor: Actor, q: DuplicateQuery) {
   return rankCandidates(classifyCandidates({ fullName: q.fullName, fatherName: q.fatherName }, candidates)).slice(0, 10);
 }
 
-async function assertNoBlockingDuplicates(actor: Actor, input: PersonInput, fatherName: string | null | undefined) {
-  const candidates = await findDuplicateCandidates(actor, { fullName: input.fullName, fatherName, gender: input.gender });
+/** Ids of everyone whose normalized name equals the query (and gender, when given). */
+export async function sameNameIds(q: DuplicateQuery): Promise<string[]> {
+  const name = normalizeName(q.fullName);
+  if (!name) return [];
+  const names = await prisma.person.findMany({ select: { id: true, fullName: true, gender: true } });
+  return names.filter((n) => normalizeName(n.fullName) === name && (!q.gender || n.gender === q.gender)).map((n) => n.id);
+}
+
+async function assertNoBlockingDuplicates(
+  actor: Actor,
+  input: { fullName: string; gender?: "L" | "P" },
+  fatherName: string | null | undefined,
+  excludeId?: string,
+) {
+  const candidates = await findDuplicateCandidates(actor, { fullName: input.fullName, fatherName, gender: input.gender, excludeId });
   if (hasBlockingCandidate(candidates)) {
     throw new ServiceError(
       409,
@@ -264,6 +282,12 @@ export async function updatePerson(actor: Actor, id: string, input: z.output<typ
     }
     await assertFamilyExists(input.familyId);
     familyChange = { familyId: input.familyId };
+  }
+  if (!input.confirmNew && normalizeName(input.fullName) !== normalizeName(person.fullName)) {
+    // The person's own father (when the actor may see him) is the name to compare against.
+    const own = person.fatherId ? await prisma.person.findUnique({ where: { id: person.fatherId } }) : null;
+    const ownVisible = own && canViewPerson(actor, own, kinshipOf(actor.personId, own.id, await loadLinks()));
+    await assertNoBlockingDuplicates(actor, { fullName: input.fullName, gender: input.gender }, ownVisible ? own.fullName : input.fatherName, id);
   }
   const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
   const updated = await prisma.person.update({
@@ -325,8 +349,8 @@ export async function deletePerson(actor: Actor, id: string) {
 /** Creates the Marriage row when a person has both parents and nothing joins them yet. */
 async function ensureMarriage(tx: Prisma.TransactionClient, fatherId: string | null, motherId: string | null) {
   if (!fatherId || !motherId) return;
-  const exists = await tx.marriage.findFirst({ where: { husbandId: fatherId, wifeId: motherId }, select: { id: true } });
-  if (!exists) await tx.marriage.create({ data: { husbandId: fatherId, wifeId: motherId, status: "married" } });
+  // The unique (husbandId, wifeId) index plus skipDuplicates makes concurrent calls safe.
+  await tx.marriage.createMany({ data: [{ husbandId: fatherId, wifeId: motherId, status: "married" }], skipDuplicates: true });
 }
 
 /** Loads a person the actor may view, or fails like a missing record (no leak of hidden people). */
@@ -338,8 +362,54 @@ async function getViewable(actor: Actor, id: string, links: Awaited<ReturnType<t
   return p;
 }
 
-function assertLinkable(actor: Actor, target: Person, anchor: Person) {
-  if (!canLinkExisting(actor, target, anchor)) throw new ServiceError(403, "Tidak boleh menautkan orang ini");
+type Links = Awaited<ReturnType<typeof loadLinks>>;
+
+function assertLinkable(actor: Actor, target: Person, links: Links) {
+  if (!canLinkExisting(actor, target, kinshipOf(actor.personId, target.id, links))) {
+    throw new ServiceError(403, "Tidak boleh menautkan orang ini");
+  }
+}
+
+/** Name of a person for the duplicate check, only when the actor may see that person. */
+function visibleName(actor: Actor, p: Person | null, links: Links): string | null {
+  return p && canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)) ? p.fullName : null;
+}
+
+/** Spouse ids of a person: marriage rows plus the other parent of any shared child. */
+async function loadSpouseIds(personId: string): Promise<string[]> {
+  const [marriages, children] = await Promise.all([
+    prisma.marriage.findMany({
+      where: { OR: [{ husbandId: personId }, { wifeId: personId }] },
+      select: { husbandId: true, wifeId: true },
+    }),
+    prisma.person.findMany({ where: { OR: [{ fatherId: personId }, { motherId: personId }] }, select: { fatherId: true, motherId: true } }),
+  ]);
+  return spouseIdsOf(personId, marriages, children);
+}
+
+/** Checks that apply to every way of marrying two existing people (flow, rights, gender, ancestry). */
+async function assertCanMarry(actor: Actor, anchor: Person, spouse: Person, spouseIds: string[], links: Links) {
+  if (spouse.id === anchor.id) throw new ServiceError(400, "Tidak bisa menautkan orang ke dirinya sendiri");
+  assertLinkable(actor, spouse, links);
+  if (spouse.gender === anchor.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
+  if (spouseIds.includes(spouse.id)) throw new ServiceError(409, "Sudah menjadi pasangan");
+  // A person cannot marry their own ancestor or descendant.
+  if ((await wouldCreateCycle(anchor.id, spouse.id)) || (await wouldCreateCycle(spouse.id, anchor.id))) {
+    throw new ServiceError(409, "Pasangan tidak boleh leluhur atau keturunan sendiri");
+  }
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
+}
+
+async function createMarriage(data: Prisma.MarriageUncheckedCreateInput) {
+  try {
+    return await prisma.marriage.create({ data });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new ServiceError(409, "Sudah menjadi pasangan");
+    throw e;
+  }
 }
 
 /** Sets a parent field on an existing child after the cycle check; conflicts are 409. */
@@ -364,14 +434,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
   const links = await loadLinks();
   const kin = kinshipOf(actor.personId, anchorId, links);
 
-  const [marriages, children] = await Promise.all([
-    prisma.marriage.findMany({
-      where: { OR: [{ husbandId: anchorId }, { wifeId: anchorId }] },
-      select: { husbandId: true, wifeId: true },
-    }),
-    prisma.person.findMany({ where: { OR: [{ fatherId: anchorId }, { motherId: anchorId }] }, select: { fatherId: true, motherId: true } }),
-  ]);
-  const spouseIds = spouseIdsOf(anchorId, marriages, children);
+  const spouseIds = await loadSpouseIds(anchorId);
 
   const existing = input.existingPersonId ? await getViewable(actor, input.existingPersonId, links) : null;
   // A spouse always has the opposite gender; a parent's gender picks father or mother.
@@ -382,8 +445,8 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
       : input.person?.gender;
   const check = assertAddPath(actor, anchor, kin, type, { spouseCount: spouseIds.length }, type === "parent" ? newGender : undefined);
   if (!check.ok) throw new ServiceError(check.status, check.message);
-  if (existing) assertLinkable(actor, existing, anchor);
   if (existing && existing.id === anchorId) throw new ServiceError(400, "Tidak bisa menautkan orang ke dirinya sendiri");
+  if (existing) assertLinkable(actor, existing, links);
 
   // Co-parent for a child: must already be a spouse of the anchor, of the opposite gender.
   let otherParent: Person | null = null;
@@ -395,7 +458,8 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
     }
     if (otherId) {
       if (!spouseIds.includes(otherId)) throw new ServiceError(400, "Orang tua lainnya harus pasangan dari orang ini");
-      otherParent = await getViewable(actor, otherId, links);
+      // Already a spouse of the anchor, so it may be someone the actor cannot view.
+      otherParent = await getPerson(otherId);
       if (otherParent.gender === anchor.gender) throw new ServiceError(400, "Orang tua lainnya harus berjenis kelamin berbeda");
     }
   }
@@ -415,9 +479,12 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
       let fatherName: string | null | undefined = input.fatherName;
       if (type === "child") {
         const father = anchor.gender === "L" ? anchor : otherParent;
-        if (father) fatherName = father.fullName;
+        // A father the actor may not see is never used (no leak); the form then asks for the name.
+        const known = visibleName(actor, father, links);
+        if (known) fatherName = known;
       } else if (type === "sibling" && anchor.fatherId) {
-        fatherName = (await getPerson(anchor.fatherId)).fullName;
+        const known = visibleName(actor, await getPerson(anchor.fatherId), links);
+        if (known) fatherName = known;
       }
       await assertNoBlockingDuplicates(actor, data, fatherName);
     }
@@ -441,10 +508,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
         if (pid) await assertCanSetParent(existing, await getPerson(pid));
       }
     }
-    if (type === "spouse") {
-      if (existing.gender === anchor.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
-      if (spouseIds.includes(existing.id)) throw new ServiceError(409, "Sudah menjadi pasangan");
-    }
+    if (type === "spouse") await assertCanMarry(actor, anchor, existing, spouseIds, links);
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -465,8 +529,8 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
         await ensureMarriage(tx, fatherId, motherId);
       } else {
         const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, existing.id] : [existing.id, anchorId];
-        await tx.marriage.create({ data: { husbandId, wifeId, status: "married" } });
-        await markEdited(tx, actor, existing);
+        // Marrying someone changes no field of that person, so their verified status stays.
+        await tx.marriage.createMany({ data: [{ husbandId, wifeId, status: "married" }], skipDuplicates: true });
       }
       return { person: existing, userId: null as string | null, linked: true };
     }
@@ -494,7 +558,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
     // spouse: the person and the marriage are created together
     const created = await insertPerson(tx, actor, d);
     const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, created.person.id] : [created.person.id, anchorId];
-    await tx.marriage.create({ data: { husbandId, wifeId, status: "married" } });
+    await tx.marriage.createMany({ data: [{ husbandId, wifeId, status: "married" }], skipDuplicates: true });
     return { ...created, linked: false };
   });
   if (result.linked) {
@@ -505,44 +569,27 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
   return result.person;
 }
 
-/** Link two existing persons as parent/child, rejecting ancestry cycles. */
+/** Link two existing persons as parent/child. Same rules as the chart: it goes through addRelation. */
 export async function setParent(actor: Actor, childId: string, parentId: string) {
-  const [child, parent] = await Promise.all([getPerson(childId), getPerson(parentId)]);
-  const kin = kinshipOf(actor.personId, childId, await loadLinks());
-  if (!canAddRelation(actor, child, kin, "parent")) throw new ServiceError(403, "Tidak boleh menambah relasi ini");
-  // Linking to an existing person must not hand the actor rights over someone else's record.
-  if (!canLinkExisting(actor, parent, child)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai orang tua");
-  if (await wouldCreateCycle(childId, parentId)) {
-    throw new ServiceError(409, "Relasi ini membuat silsilah berputar (siklus)");
-  }
-  const field = parent.gender === "L" ? "fatherId" : "motherId";
-  if (child[field]) throw new ServiceError(409, parent.gender === "L" ? "Ayah sudah ada" : "Ibu sudah ada");
-  await prisma.$transaction(async (tx) => {
-    await markEdited(tx, actor, child, { [field]: parentId });
-    const fatherId = field === "fatherId" ? parentId : child.fatherId;
-    const motherId = field === "motherId" ? parentId : child.motherId;
-    await ensureMarriage(tx, fatherId, motherId);
-  });
-  await audit(actor, "person.setParent", "Person", childId, { parentId });
-  return getPerson(childId);
+  return addRelation(actor, childId, { type: "parent", existingPersonId: parentId, fatherName: null });
 }
 
+/** Marries two existing persons with the same checks as the chart flow, plus dates and status. */
 export async function addMarriage(actor: Actor, personId: string, input: z.output<typeof marriageSchema>) {
   const person = await getPerson(personId);
-  const kin = kinshipOf(actor.personId, personId, await loadLinks());
-  if (!canAddRelation(actor, person, kin, "spouse")) throw new ServiceError(403, "Tidak boleh menambah pernikahan");
-  const spouse = await getPerson(input.spouseId);
-  if (!canLinkExisting(actor, spouse, person)) throw new ServiceError(403, "Tidak boleh menautkan orang ini sebagai pasangan");
-  if (spouse.gender === person.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
+  const links = await loadLinks();
+  const spouse = await getViewable(actor, input.spouseId, links);
+  const spouseIds = await loadSpouseIds(personId);
+  const check = assertAddPath(actor, person, kinshipOf(actor.personId, personId, links), "spouse", { spouseCount: spouseIds.length });
+  if (!check.ok) throw new ServiceError(check.status, check.message);
+  await assertCanMarry(actor, person, spouse, spouseIds, links);
   const [husband, wife] = person.gender === "L" ? [person, spouse] : [spouse, person];
-  const marriage = await prisma.marriage.create({
-    data: {
-      husbandId: husband.id,
-      wifeId: wife.id,
-      startDate: input.startDate,
-      endDate: input.endDate,
-      status: input.status,
-    },
+  const marriage = await createMarriage({
+    husbandId: husband.id,
+    wifeId: wife.id,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    status: input.status,
   });
   await audit(actor, "marriage.create", "Marriage", marriage.id, { husbandId: husband.id, wifeId: wife.id });
   return marriage;

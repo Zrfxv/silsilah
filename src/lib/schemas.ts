@@ -39,8 +39,17 @@ export const personFields = {
 
 export const createPersonSchema = z.object(personFields);
 
+const fatherNameField = z
+  .string()
+  .max(200)
+  .nullish()
+  .transform((v) => (v && v.trim() ? v.trim() : null));
+
 export const updatePersonSchema = z.object({
   ...personFields,
+  // answers of the duplicate check when the name changes
+  fatherName: fatherNameField,
+  confirmNew: z.boolean().optional(),
   email: z.undefined().optional(),
   // undefined leaves the family unchanged; null or "" clears it (admins only)
   familyId: z
@@ -53,12 +62,6 @@ export const updatePersonSchema = z.object({
 export const resendSetupSchema = z.object({
   email: z.string().trim().toLowerCase().email("Email tidak valid").nullish(),
 });
-
-const fatherNameField = z
-  .string()
-  .max(200)
-  .nullish()
-  .transform((v) => (v && v.trim() ? v.trim() : null));
 
 /** "Akar pohon baru" (admins only) with the same duplicate answers as relations. */
 export const createRootSchema = createPersonSchema.extend({

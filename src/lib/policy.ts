@@ -116,18 +116,19 @@ export function canVerify(
 }
 
 /**
- * Whether the actor may attach an existing person (as parent, child, sibling or spouse) to `anchor`.
- * Kinship is not enough, otherwise linking would grant rights over arbitrary people.
- * Allowed: admins with full access over the target, its creator, or a verified person
- * who belongs to the same (non-empty) family as the anchor.
+ * Whether the actor may attach an existing person (as parent, child, sibling or spouse) to an anchor.
+ * Linking rewrites the target's parent fields and records the actor as its editor, so it is
+ * limited to targets the actor already has rights over: admins with full access, the creator,
+ * or the actor's own record, parents, children and siblings (the kinds canEditPerson allows).
+ * Other verified people can never be taken over by linking them.
  */
 export function canLinkExisting(
   actor: Actor,
-  target: { familyId: string | null; createdBy: string | null; status: PersonStatus },
-  anchor: { familyId: string | null },
+  target: { familyId: string | null; createdBy: string | null },
+  targetKin: Kin,
 ): boolean {
   if (hasFullAccess(actor, target.familyId) || target.createdBy === actor.userId) return true;
-  return target.status === "verified" && !!target.familyId && target.familyId === anchor.familyId;
+  return targetKin === "self" || targetKin === "parent" || targetKin === "child" || targetKin === "sibling";
 }
 
 /** Unverified records are visible only to people who can edit or verify them. */

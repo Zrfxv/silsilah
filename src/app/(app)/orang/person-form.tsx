@@ -46,7 +46,7 @@ export function PersonForm({
   const [warning, setWarning] = useState<{ text: string; personId: string } | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Duplicate flow for new tree roots (POST without relationType): ask the father's name, then confirm.
+  // Duplicate flow for new tree roots and renames (no relationType): ask the father's name, then confirm.
   const [dups, setDups] = useState<DuplicateCandidateView[] | null>(null);
   const [fatherName, setFatherName] = useState("");
   const [confirmNew, setConfirmNew] = useState(false);
@@ -70,12 +70,10 @@ export function PersonForm({
         if (k !== "removePhoto" && typeof v === "string" && v !== "") person[k] = v;
       }
       if (fixedGender) person.gender = fixedGender;
-      const isRoot = !relationType && method === "POST";
+      // New roots and renames both run the duplicate check (the server only asks when the name changes).
       const body = relationType
         ? { type: relationType, person }
-        : isRoot
-          ? { ...person, ...(fatherName.trim() ? { fatherName: fatherName.trim() } : {}), ...(confirmNew ? { confirmNew: true } : {}) }
-          : person;
+        : { ...person, ...(fatherName.trim() ? { fatherName: fatherName.trim() } : {}), ...(confirmNew ? { confirmNew: true } : {}) };
       const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) {
         const view = mapRelationError(res.status, await res.json().catch(() => null));

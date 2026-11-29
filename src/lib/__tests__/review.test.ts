@@ -31,27 +31,29 @@ describe("canVerify with last editor", () => {
 });
 
 describe("canLinkExisting", () => {
-  const anchor = { familyId: "f1" };
-  const t = (o: Partial<{ familyId: string | null; createdBy: string | null; status: "pending" | "verified" }>) => ({
+  const t = (o: Partial<{ familyId: string | null; createdBy: string | null }>) => ({
     familyId: null as string | null,
     createdBy: "other" as string | null,
-    status: "pending" as "pending" | "verified",
     ...o,
   });
   it("members link people they created", () => {
-    expect(canLinkExisting(member, t({}), { familyId: null })).toBe(false);
-    expect(canLinkExisting(member, t({ createdBy: "u1" }), { familyId: null })).toBe(true);
+    expect(canLinkExisting(member, t({}), "other")).toBe(false);
+    expect(canLinkExisting(member, t({ createdBy: "u1" }), "other")).toBe(true);
   });
-  it("members link verified people of the anchor's family only", () => {
-    expect(canLinkExisting(member, t({ familyId: "f1", status: "verified" }), anchor)).toBe(true);
-    expect(canLinkExisting(member, t({ familyId: "f1", status: "pending" }), anchor)).toBe(false);
-    expect(canLinkExisting(member, t({ familyId: "f2", status: "verified" }), anchor)).toBe(false);
-    expect(canLinkExisting(member, t({ familyId: null, status: "verified" }), { familyId: null })).toBe(false);
+  it("members never take over other verified people of the family", () => {
+    expect(canLinkExisting(member, t({ familyId: "f1" }), "other")).toBe(false);
+    expect(canLinkExisting(member, t({ familyId: "f1" }), "grandparent")).toBe(false);
+    expect(canLinkExisting(member, t({ familyId: "f1" }), "ancestor")).toBe(false);
+  });
+  it("members link kin they can already edit", () => {
+    for (const k of ["self", "parent", "child", "sibling"] as const) {
+      expect(canLinkExisting(member, t({}), k)).toBe(true);
+    }
   });
   it("family admin is limited to own families", () => {
-    expect(canLinkExisting(admin, t({ familyId: "f2" }), anchor)).toBe(false);
-    expect(canLinkExisting(admin, t({ familyId: "f1" }), anchor)).toBe(true);
-    expect(canLinkExisting(root, t({ familyId: "f2" }), anchor)).toBe(true);
+    expect(canLinkExisting(admin, t({ familyId: "f2" }), "other")).toBe(false);
+    expect(canLinkExisting(admin, t({ familyId: "f1" }), "other")).toBe(true);
+    expect(canLinkExisting(root, t({ familyId: "f2" }), "other")).toBe(true);
   });
 });
 
