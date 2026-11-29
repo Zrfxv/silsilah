@@ -56,6 +56,8 @@ export function maskGraphPeople<T extends VisibilityFields & { fullName: string 
   links: Map<string, PersonLink>,
 ): T[] {
   return people.map((p) =>
-    canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)) ? p : { ...p, fullName: HIDDEN_NAME, photo: null },
+    canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links))
+      ? p
+      : { ...p, fullName: HIDDEN_NAME, photo: null, ...("birthYear" in p ? { birthYear: null, deathYear: null } : {}) },
   );
 }
