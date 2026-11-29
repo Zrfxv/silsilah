@@ -275,8 +275,11 @@ export function AddRelationForm({ anchor, kind, back, close }: AddSlotContext) {
                     {c.match === "match" ? " (nama ayah cocok)" : c.match === "different" ? " (ayah berbeda)" : ""}
                   </span>
                   <StatusBadge status={c.status} />
+                  {c.match !== "different" && !c.canLink && (
+                    <span className="field-hint">Untuk menautkan orang ini, minta admin atau pembuatnya.</span>
+                  )}
                 </span>
-                {c.match !== "different" && (
+                {c.match !== "different" && c.canLink && (
                   <Button type="button" variant="secondary" onClick={() => { setChoice({ kind: "link", personId: c.id }); setError(null); }}>
                     Ini orangnya, hubungkan
                   </Button>

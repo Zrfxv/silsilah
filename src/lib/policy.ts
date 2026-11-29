@@ -82,6 +82,21 @@ export function canAddRelation(
   return false;
 }
 
+/**
+ * Deleting a marriage removes a link from every chart, so members may only do it for their own
+ * marriages or their parents' (the anchor person is the actor or a parent). Grandparents and
+ * further ancestors need an admin or the creator of the anchor record.
+ */
+export function canDeleteMarriage(
+  actor: Actor,
+  anchor: { familyId: string | null; createdBy: string | null },
+  anchorKin: Kin,
+): boolean {
+  if (hasFullAccess(actor, anchor.familyId)) return true;
+  if (actor.role !== "member") return false;
+  return anchor.createdBy === actor.userId || anchorKin === "self" || anchorKin === "parent";
+}
+
 export function canEditPerson(
   actor: Actor,
   person: { familyId: string | null; createdBy: string | null },

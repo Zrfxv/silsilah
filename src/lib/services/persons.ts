@@ -4,11 +4,11 @@ import { prisma } from "@/lib/db";
 import { wouldCreateCycle } from "@/lib/cycle";
 import { sendPasswordSetup } from "@/lib/password-setup";
 import {
-  canAddRelation,
   canDeletePerson,
   canAssignFamily,
   canEditPerson,
   canLinkExisting,
+  canDeleteMarriage,
   canSeeContact,
   canVerify,
   canViewPerson,
@@ -37,8 +37,10 @@ async function assertFamilyExists(familyId: string | null | undefined) {
 }
 
 /** Marks an existing record as changed by the actor: records the editor and re-queues verified data. */
-export async function markEdited(tx: Prisma.TransactionClient, actor: Actor, person: Person, extra: Prisma.PersonUncheckedUpdateInput = {}) {
-  const status = actor.role === "superadmin" ? person.status : statusAfterEdit(person.status);
+export async function markEdited(tx: Prisma.TransactionClient, actor: Actor, person: Person, extra: Prisma.PersonUncheckedUpdateInput = {}, opts: { keepStatus?: boolean } = {}) {
+  // keepStatus: the change only attaches a brand new (pending) record, so the record stays as
+  // verified and visible. The new record itself still needs approval from someone else.
+  const status = actor.role === "superadmin" || opts.keepStatus ? person.status : statusAfterEdit(person.status);
   const requeued = status !== person.status && status === "pending";
   const recordEdit = status === "pending";
   // Parent fields are only written when they still hold the value read earlier, so two
@@ -48,7 +50,7 @@ export async function markEdited(tx: Prisma.TransactionClient, actor: Actor, per
   if ("motherId" in extra) guard.motherId = person.motherId;
   const res = await tx.person.updateMany({
     where: { id: person.id, ...guard },
-    data: { ...extra, status, updatedBy: actor.userId, ...(requeued ? { verifiedBy: null, verifiedAt: null } : {}) },
+    data: { ...extra, status, ...(opts.keepStatus ? {} : { updatedBy: actor.userId }), ...(requeued ? { verifiedBy: null, verifiedAt: null } : {}) },
   });
   if (res.count !== 1) throw new ServiceError(409, "Data baru saja berubah. Muat ulang halaman lalu coba lagi");
   // Every edit of a pending record is logged so no earlier editor can later approve it.
@@ -231,6 +233,7 @@ export async function findDuplicateCandidates(actor: Actor, q: DuplicateQuery) {
   ]);
   const viewable = rows.filter((p) => p.id !== q.excludeId && canViewPerson(actor, p, kinshipOf(actor.personId, p.id, links)));
   const candidates = viewable.map((p) => {
+    const canLink = canLinkExisting(actor, p, kinshipOf(actor.personId, p.id, links));
     const father = visibleRelated(actor, p.father, links);
     return {
       id: p.id,
@@ -238,6 +241,7 @@ export async function findDuplicateCandidates(actor: Actor, q: DuplicateQuery) {
       gender: p.gender,
       photo: p.photo,
       status: p.status,
+      canLink,
       birthYear: p.birthDate ? p.birthDate.getUTCFullYear() : null,
       fatherName: father?.fullName ?? null,
       nasab: computeNasab({ gender: p.gender }, father),
@@ -357,8 +361,13 @@ async function ensureMarriage(tx: Prisma.TransactionClient, fatherId: string | n
  * legitimately have several rows, e.g. a remarriage), so a rare double submit can still insert a
  * duplicate row. The chart shows one link per couple, so that is harmless.
  */
-async function createMarriageIfAbsent(tx: Prisma.TransactionClient, husbandId: string, wifeId: string) {
-  const found = await tx.marriage.findFirst({ where: { husbandId, wifeId }, select: { id: true } });
+async function createMarriageIfAbsent(tx: Prisma.TransactionClient, husbandId: string, wifeId: string, onlyActive = false) {
+  // Children never revive an ended marriage (any row counts); an explicit marriage only
+  // counts a row that is still "married", so a divorced couple can marry again.
+  const found = await tx.marriage.findFirst({
+    where: { husbandId, wifeId, ...(onlyActive ? { status: "married" } : {}) },
+    select: { id: true },
+  });
   if (!found) await tx.marriage.create({ data: { husbandId, wifeId, status: "married" } });
 }
 
@@ -401,7 +410,15 @@ async function assertCanMarry(actor: Actor, anchor: Person, spouse: Person, spou
   if (spouse.id === anchor.id) throw new ServiceError(400, "Tidak bisa menautkan orang ke dirinya sendiri");
   assertLinkable(actor, spouse, links);
   if (spouse.gender === anchor.gender) throw new ServiceError(400, "Pasangan harus berjenis kelamin berbeda");
-  if (spouseIds.includes(spouse.id)) throw new ServiceError(409, "Sudah menjadi pasangan");
+  const [h, w] = anchor.gender === "L" ? [anchor.id, spouse.id] : [spouse.id, anchor.id];
+  const rows = await prisma.marriage.findMany({ where: { husbandId: h, wifeId: w }, select: { status: true } });
+  // An ended marriage does not block marrying again; co-parents without any row still count as spouses.
+  if (rows.some((r) => r.status === "married") || (!rows.length && spouseIds.includes(spouse.id))) {
+    throw new ServiceError(409, "Sudah menjadi pasangan");
+  }
+  if (kinshipOf(anchor.id, spouse.id, links) === "sibling") {
+    throw new ServiceError(409, "Saudara kandung tidak boleh dijadikan pasangan");
+  }
   // A person cannot marry their own ancestor or descendant.
   if ((await wouldCreateCycle(anchor.id, spouse.id)) || (await wouldCreateCycle(spouse.id, anchor.id))) {
     throw new ServiceError(409, "Pasangan tidak boleh leluhur atau keturunan sendiri");
@@ -539,7 +556,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
       } else {
         const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, existing.id] : [existing.id, anchorId];
         // Marrying someone changes no field of that person, so their verified status stays.
-        await createMarriageIfAbsent(tx, husbandId, wifeId);
+        await createMarriageIfAbsent(tx, husbandId, wifeId, true);
       }
       return { person: existing, userId: null as string | null, linked: true };
     }
@@ -548,7 +565,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
       const field = d.gender === "L" ? "fatherId" : "motherId";
       const created = await insertPerson(tx, actor, d);
       // a brand new person cannot be an ancestor of anything yet, so no cycle is possible here
-      await markEdited(tx, actor, anchor, { [field]: created.person.id });
+      await markEdited(tx, actor, anchor, { [field]: created.person.id }, { keepStatus: kin !== "self" });
       const other = field === "fatherId" ? anchor.motherId : anchor.fatherId;
       await ensureMarriage(tx, field === "fatherId" ? created.person.id : other, field === "fatherId" ? other : created.person.id);
       return { ...created, linked: false };
@@ -567,7 +584,7 @@ export async function addRelation(actor: Actor, anchorId: string, input: Relatio
     // spouse: the person and the marriage are created together
     const created = await insertPerson(tx, actor, d);
     const [husbandId, wifeId] = anchor.gender === "L" ? [anchorId, created.person.id] : [created.person.id, anchorId];
-    await createMarriageIfAbsent(tx, husbandId, wifeId);
+    await createMarriageIfAbsent(tx, husbandId, wifeId, true);
     return { ...created, linked: false };
   });
   if (result.linked) {
@@ -611,9 +628,14 @@ export async function deleteMarriage(actor: Actor, personId: string, marriageId:
   }
   const person = await getPerson(personId);
   const kin = kinshipOf(actor.personId, personId, await loadLinks());
-  if (!canAddRelation(actor, person, kin, "spouse")) throw new ServiceError(403, "Tidak boleh menghapus pernikahan");
+  if (!canDeleteMarriage(actor, person, kin)) throw new ServiceError(403, "Tidak boleh menghapus pernikahan");
   await prisma.marriage.delete({ where: { id: marriageId } });
-  await audit(actor, "marriage.delete", "Marriage", marriageId);
+  await audit(actor, "marriage.delete", "Marriage", marriageId, {
+    personId,
+    husbandId: marriage.husbandId,
+    wifeId: marriage.wifeId,
+    status: marriage.status,
+  });
   return { ok: true };
 }
 

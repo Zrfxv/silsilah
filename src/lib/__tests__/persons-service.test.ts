@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   persons: [] as Row[],
   marriages: [] as Row[],
   verifications: [] as Row[],
+  audits: [] as Row[],
   seq: 0,
   /** Runs at the start of every transaction, to simulate a concurrent request. */
   onTransaction: null as null | (() => void),
@@ -67,11 +68,15 @@ vi.mock("@/lib/db", () => {
         return row;
       },
       findFirst: async ({ where }: Row) => db.marriages.find((m) => matches(m, where)) ?? null,
+      findUnique: async ({ where }: Row) => db.marriages.find((m) => m.id === where.id) ?? null,
+      delete: async ({ where }: Row) => {
+        db.marriages = db.marriages.filter((m) => m.id !== where.id);
+      },
     },
     user: { findUnique: async () => null, create: async () => ({ id: "unew" }) },
     family: { findUnique: async ({ where }: Row) => ({ id: where.id }) },
     verification: { create: async ({ data }: Row) => void db.verifications.push(data) },
-    auditLog: { create: async () => ({}) },
+    auditLog: { create: async ({ data }: Row) => void db.audits.push(data) },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       db.onTransaction?.();
       const snapshot = [structuredClone(db.persons), structuredClone(db.marriages)] as const;
@@ -88,7 +93,7 @@ vi.mock("@/lib/db", () => {
 });
 
 import type { Actor } from "../policy";
-import { addMarriage, addRelation, findDuplicateCandidates, markEdited, setParent, updatePerson } from "../services/persons";
+import { addMarriage, addRelation, deleteMarriage, findDuplicateCandidates, markEdited, setParent, updatePerson } from "../services/persons";
 import { ServiceError } from "../services/common";
 
 const actor: Actor = { userId: "u1", personId: "me", role: "member", adminFamilyIds: [] };
@@ -115,6 +120,7 @@ beforeEach(() => {
   db.seq = 0;
   db.onTransaction = null;
   db.verifications = [];
+  db.audits = [];
   db.marriages = [{ id: "mg", husbandId: "grandpa", wifeId: "grandma", status: "married" }];
   db.persons = [
     person("me", { fatherId: "dad", motherId: "mom", createdBy: "u1" }),
@@ -274,5 +280,65 @@ describe("concurrent changes", () => {
     const before = db.marriages.length;
     await addRelation(actor, "me", input("sibling", "Adik3", "L", { confirmNew: true }));
     expect(db.marriages.length).toBe(before);
+  });
+});
+
+describe("deleteMarriage rights", () => {
+  const del = (anchorId: string, id: string, a: Actor = actor) => deleteMarriage(a, anchorId, id);
+
+  it("refuses a member for grandparents' marriage and keeps the row", async () => {
+    await fails(del("grandpa", "mg"), 403);
+    expect(db.marriages.some((m) => m.id === "mg")).toBe(true);
+  });
+
+  it("allows a member for their parents' marriage and audits it", async () => {
+    db.marriages.push({ id: "mp", husbandId: "dad", wifeId: "mom", status: "married" });
+    await del("dad", "mp");
+    expect(db.marriages.some((m) => m.id === "mp")).toBe(false);
+    expect(db.audits.at(-1)).toMatchObject({ action: "marriage.delete", entityId: "mp", data: { husbandId: "dad", wifeId: "mom" } });
+  });
+
+  it("allows a family admin for grandparents", async () => {
+    const admin: Actor = { userId: "ua", personId: "stranger", role: "family_admin", adminFamilyIds: ["f1"] };
+    await del("grandpa", "mg", admin);
+    expect(db.marriages).toHaveLength(0);
+  });
+});
+
+describe("parent added to a verified ancestor", () => {
+  it("keeps the ancestor verified and visible, and the new parent pending", async () => {
+    const created = await addRelation(actor, "grandpa", input("parent", "Buyut", "L"));
+    expect(byId("grandpa")).toMatchObject({ status: "verified", fatherId: created.id });
+    expect(byId(created.id).status).not.toBe("verified");
+  });
+
+  it("still re-queues the actor's own record", async () => {
+    byId("me").fatherId = null;
+    await addRelation(actor, "me", input("parent", "Ayah Baru", "L"));
+    expect(byId("me").status).toBe("pending");
+  });
+});
+
+describe("candidate canLink", () => {
+  it("is false for a verified stranger and true for the actor's own creation or kin", async () => {
+    db.persons.push(person("s2", { fullName: "Samaran" }), person("s3", { fullName: "Samaran", createdBy: "u1" }));
+    const found = await findDuplicateCandidates(actor, { fullName: "Samaran" });
+    expect(Object.fromEntries(found.map((c) => [c.id, c.canLink]))).toEqual({ s2: false, s3: true });
+    expect(await findDuplicateCandidates(actor, { fullName: "Ahmad" })).toMatchObject([{ id: "dad", canLink: true }]);
+  });
+});
+
+describe("marriage rules", () => {
+  it("lets a divorced couple marry again", async () => {
+    db.persons.push(person("ex", { gender: "P", createdBy: "u1" }));
+    db.marriages.push({ id: "old", husbandId: "me", wifeId: "ex", status: "divorced" });
+    await addMarriage(actor, "me", { spouseId: "ex", status: "married" } as any);
+    expect(db.marriages.filter((m) => m.husbandId === "me" && m.wifeId === "ex")).toHaveLength(2);
+    await fails(addMarriage(actor, "me", { spouseId: "ex", status: "married" } as any), 409);
+  });
+
+  it("rejects a sibling as spouse", async () => {
+    db.persons.push(person("sis", { gender: "P", createdBy: "u1", fatherId: "dad" }));
+    await fails(addMarriage(actor, "me", { spouseId: "sis", status: "married" } as any), 409);
   });
 });

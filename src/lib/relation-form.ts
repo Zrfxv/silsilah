@@ -11,6 +11,8 @@ export interface DuplicateCandidateView {
   gender: Gender;
   photo: string | null;
   status: string;
+  /** Whether the server would let the actor link this person (same policy as the add endpoint). */
+  canLink: boolean;
   birthYear: number | null;
   fatherName: string | null;
   nasab: string;

@@ -27,6 +27,7 @@ Aturan alur:
 - Ayah atau ibu hanya bisa ditambah bila belum ada.
 - Saudara hanya bisa ditambah bila jangkar punya ayah atau ibu. Orang tua tidak dibuat otomatis. Saudara baru memakai ayah dan ibu jangkar.
 - Anak selalu punya dua orang tua. Dari ibu, ayah dipilih dari pasangannya (opsional, otomatis bila hanya satu). Dari ayah, ibu wajib dipilih dari istrinya; bila belum punya istri, tambahkan istri dulu.
+- Pernikahan yang sudah berakhir (cerai atau wafat) tidak menghalangi pernikahan baru pasangan yang sama. Saudara kandung tidak bisa dijadikan pasangan. Anggota hanya dapat menghapus pernikahan dirinya atau orang tuanya; selebihnya admin atau pembuat data. Tombol "Ini orangnya, hubungkan" hanya muncul untuk orang yang boleh ditautkan.
 - Pasangan berjenis kelamin berlawanan dan langsung membuat data pernikahan. Bila seseorang memiliki ayah dan ibu tanpa data pernikahan, pernikahan dibuat otomatis.
 - Menghubungkan ke orang yang sudah ada hanya untuk orang buatan sendiri, kerabat langsung (diri sendiri, orang tua, anak, saudara), atau oleh admin. Penghubungan melewati pemeriksaan siklus, dan data terverifikasi yang diubah kembali ke status menunggu. Pasangan tidak boleh leluhur atau keturunan.
 - Mengganti nama menjalankan pemeriksaan nama kembar yang sama.

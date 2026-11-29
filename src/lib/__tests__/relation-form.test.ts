@@ -6,7 +6,7 @@ import {
 } from "../relation-form";
 
 const cand = (match: DuplicateCandidateView["match"]): DuplicateCandidateView => ({
-  id: "c1", fullName: "Budi", gender: "L", photo: null, status: "verified", birthYear: 1970, fatherName: null, nasab: "Budi", match,
+  id: "c1", fullName: "Budi", gender: "L", photo: null, status: "verified", canLink: true, birthYear: 1970, fatherName: null, nasab: "Budi", match,
 });
 
 describe("relation kinds", () => {
