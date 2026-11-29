@@ -8,6 +8,7 @@ import {
   type Size, type ViewTransform,
 } from "@/lib/chart-view";
 import { NODE_H, NODE_W, type Layout } from "@/lib/graph";
+import { AddRelationForm } from "./AddRelationForm";
 import { PersonPopup, type AddKind, type AddSlotContext } from "./PersonPopup";
 
 const PAD = 24;
@@ -376,7 +377,7 @@ export function FamilyChart({
           startAtAdd={startAtAdd}
           onClose={() => setOpenId(null)}
           onAdd={onAdd ? (kind) => onAdd(openNode.id, kind) : undefined}
-          renderAdd={renderAdd}
+          renderAdd={renderAdd ?? ((ctx) => <AddRelationForm {...ctx} />)}
         />
       )}
     </div>

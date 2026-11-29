@@ -496,3 +496,6 @@ select.input { appearance: auto; }
   .chart-world { position: relative; transform: none !important; }
   .popup-backdrop { display: none !important; }
 }
+
+.duplicate-box { display: grid; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--border, #d4d4d8); border-radius: 0.5rem; }
+.add-relation-form .relation-card { flex-wrap: wrap; }

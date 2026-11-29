@@ -7,12 +7,39 @@ Aplikasi silsilah keluarga berbahasa Indonesia. Dibangun dengan Next.js (App Rou
 - Data orang dengan nasab otomatis ("bin" untuk laki-laki, "binti" untuk perempuan, diikuti nama ayah).
 - Relasi: ayah, ibu, saudara, anak, dan pasangan (pernikahan).
 - Alur verifikasi: data baru berstatus menunggu, lalu disetujui atau ditolak. Mengubah data terverifikasi mengembalikannya ke antrean.
-- Bagan keluarga di `/bagan/[id]`: orang itu, pasangan, ayah dan ibu, kakek dan nenek, anak, cucu, serta pasangan para keturunan. Kedalaman generasi dan filter "hanya terverifikasi" dapat diatur.
+- Bagan keluarga di `/bagan/[id]`: suami dan istri digambar berdampingan dan terhubung dengan garis pernikahan. Anak tergantung di bawah ibunya; ayah hanya tersambung ke istrinya (bila ibu tidak diketahui, anak digantung dari ayah dengan garis putus-putus). Saudara orang itu dan saudara para leluhur (paman dan bibi, beserta pasangannya) ikut tampil. Kedalaman generasi dan filter "hanya terverifikasi" dapat diatur.
+- Bagan interaktif: geser, zoom (roda, tombol, cubit), "Pas layar", "Ke saya", dan pencarian nama atau nasab. Menekan kartu membuka popup berisi foto, nasab, tanggal, status, keluarga, ayah, ibu, pasangan, dan anak.
+- Beranda menampilkan bagan besar seluruh kerabat darah (dan pasangan) yang bisa dicari. `/bagan` membukanya satu layar penuh. Superadmin dapat memilih cakupan semua orang (`?cakupan=semua`, maksimal 3000 orang).
+- Menambah orang dari bagan (lihat "Alur menambah orang"). Tidak ada orang yang dibuat tanpa asal-usul.
+- Deteksi nama kembar: bila nama yang diketik sudah ada, aplikasi menanyakan nama ayahnya, menampilkan kandidat, lalu pengguna memilih menghubungkan dengan orang yang sudah ada atau menandainya sebagai orang baru.
 - Peran: superadmin, admin keluarga, dan anggota.
 - Superadmin: membuat keluarga, menetapkan admin keluarga, menggabungkan data duplikat, dan melihat log audit (`/admin`, `/admin/audit`).
 - Admin keluarga: menginput kerabat dan memverifikasi data dalam keluarganya (`/keluarga`).
 - Foto untuk setiap orang (JPEG, PNG, atau WebP, maks 5 MB). Lihat bagian Foto di bawah.
 - Tidak ada registrasi publik. Akun dibuat saat orang ditambahkan dengan email, lalu pemilik akun menerima email untuk mengatur password.
+
+## Alur menambah orang
+
+Orang baru selalu ditambahkan dari orang yang sudah ada (jangkar), lewat popup di bagan: tekan kartu, lalu pilih "Tambah ayah", "Ibu", "Pasangan", "Anak", atau "Saudara". Tombol yang belum boleh dipakai menampilkan alasannya dan, bila ada, tombol langkah yang harus dilakukan lebih dulu (misalnya "Tambah ayah dulu").
+
+Aturan alur:
+
+- Ayah atau ibu hanya bisa ditambah bila belum ada.
+- Saudara hanya bisa ditambah bila jangkar punya ayah atau ibu. Orang tua tidak dibuat otomatis. Saudara baru memakai ayah dan ibu jangkar.
+- Anak selalu punya dua orang tua. Dari ibu, ayah dipilih dari pasangannya (opsional, otomatis bila hanya satu). Dari ayah, ibu wajib dipilih dari istrinya; bila belum punya istri, tambahkan istri dulu.
+- Pasangan berjenis kelamin berlawanan dan langsung membuat data pernikahan. Bila seseorang memiliki ayah dan ibu tanpa data pernikahan, pernikahan dibuat otomatis.
+- Menghubungkan ke orang yang sudah ada melewati pemeriksaan siklus dan mengembalikan data terverifikasi ke status menunggu.
+- Admin mengikuti alur yang sama. Satu-satunya pengecualian adalah halaman "Akar pohon baru (admin)" (`/orang/baru`) untuk superadmin dan admin keluarga, yang membuat orang tanpa asal-usul.
+
+Hak anggota biasa menurut hubungan dengan jangkar:
+
+| Jangkar | Boleh menambah |
+| --- | --- |
+| Diri sendiri | ayah/ibu, saudara, anak, pasangan |
+| Orang tua, kakek/nenek, dan leluhur lebih jauh | ayah/ibu, anak, pasangan |
+| Saudara, anak, pasangan, kerabat lain | tidak ada (hanya admin) |
+
+Contoh paman: saat hanya ada Anda, tambah ayah dan ibu dari kartu Anda. Dari kartu ayah, tambah ayah (kakek) dan ibu (nenek). Dari kartu kakek, tambah anak (pilih nenek sebagai ibunya). Anak laki-laki itu adalah abang ayah Anda, yaitu paman, dan akan tampil sebagai saudara ayah.
 
 ## Variabel lingkungan
 

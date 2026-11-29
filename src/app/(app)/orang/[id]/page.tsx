@@ -138,29 +138,15 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
             </div>
           </Disclosure>
         )}
-        {can("parent") && !person.fatherId && (
-          <Disclosure title="Tambah ayah">
-            <PersonForm url={`/api/persons/${id}/relations`} method="POST" relationType="parent" fixedGender="L" submitLabel="Tambah ayah" />
-          </Disclosure>
-        )}
-        {can("parent") && !person.motherId && (
-          <Disclosure title="Tambah ibu">
-            <PersonForm url={`/api/persons/${id}/relations`} method="POST" relationType="parent" fixedGender="P" submitLabel="Tambah ibu" />
-          </Disclosure>
-        )}
-        {can("sibling") && (
-          <Disclosure title="Tambah saudara">
-            <PersonForm url={`/api/persons/${id}/relations`} method="POST" relationType="sibling" submitLabel="Tambah saudara" />
-          </Disclosure>
+        {(can("parent") || can("sibling") || can("child") || can("spouse")) && (
+          <Alert tone="info">
+            Menambah ayah, ibu, saudara, pasangan, atau anak dilakukan dari bagan agar alurnya jelas.{" "}
+            <Link href={`/bagan/${id}`}>Buka bagan dan tekan orang ini</Link>.
+          </Alert>
         )}
         {can("spouse") && (
           <Disclosure title="Tambah pasangan (pernikahan)">
             <MarriageForm personId={id} />
-          </Disclosure>
-        )}
-        {can("child") && (
-          <Disclosure title="Tambah anak">
-            <PersonForm url={`/api/persons/${id}/relations`} method="POST" relationType="child" submitLabel="Tambah anak" />
           </Disclosure>
         )}
       </div>

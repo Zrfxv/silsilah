@@ -9,7 +9,7 @@ export default async function NewPerson() {
   return (
     <div className="container-narrow stack" style={{ margin: "0 auto" }}>
       <Breadcrumb links={[{ href: "/orang", label: "Daftar orang" }]} />
-      <PageHeader title="Tambah Orang" subtitle="Isi data dasar. Foto dapat ditambahkan sekarang atau nanti." />
+      <PageHeader title="Akar pohon baru (admin)" subtitle="Hanya untuk memulai pohon yang belum punya hubungan dengan orang lain. Penambahan biasa dilakukan dari bagan: buka bagan, tekan orangnya, lalu pilih Tambah ayah, ibu, pasangan, anak, atau saudara." />
       <Card>
         <PersonForm url="/api/persons" method="POST" withEmail withFamily submitLabel="Simpan" redirectTo="/orang" />
       </Card>

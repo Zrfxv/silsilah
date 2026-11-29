@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { PhotoField } from "@/components/ui/PhotoField";
 import { Alert } from "@/components/ui/primitives";
+import { blockingCandidates, mapRelationError, type DuplicateCandidateView } from "@/lib/relation-form";
 
 export interface PersonFormInitial {
   fullName?: string;
@@ -45,6 +46,10 @@ export function PersonForm({
   const [warning, setWarning] = useState<{ text: string; personId: string } | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Duplicate flow for new tree roots (POST without relationType): ask the father's name, then confirm.
+  const [dups, setDups] = useState<DuplicateCandidateView[] | null>(null);
+  const [fatherName, setFatherName] = useState("");
+  const [confirmNew, setConfirmNew] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const id = (n: string) => `${uid}-${n}`;
 
@@ -65,10 +70,22 @@ export function PersonForm({
         if (k !== "removePhoto" && typeof v === "string" && v !== "") person[k] = v;
       }
       if (fixedGender) person.gender = fixedGender;
-      const body = relationType ? { type: relationType, person } : person;
+      const isRoot = !relationType && method === "POST";
+      const body = relationType
+        ? { type: relationType, person }
+        : isRoot
+          ? { ...person, ...(fatherName.trim() ? { fatherName: fatherName.trim() } : {}), ...(confirmNew ? { confirmNew: true } : {}) }
+          : person;
       const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) {
-        setError(await errorOf(res));
+        const view = mapRelationError(res.status, await res.json().catch(() => null));
+        if (view.type === "duplicates") {
+          setDups(view.candidates);
+          setConfirmNew(false);
+          setError(null);
+        } else {
+          setError(view.message);
+        }
         return;
       }
       const result = (await res.json().catch(() => null)) as { id?: string } | null;
@@ -165,6 +182,27 @@ export function PersonForm({
           </div>
         )}
       </fieldset>
+
+      {dups && blockingCandidates(dups).length > 0 && (
+        <section className="duplicate-box stack" aria-live="polite" style={{ gap: "0.5rem" }}>
+          <Alert tone="warning">Sudah ada orang dengan nama ini. Siapa nama ayahnya? Nama yang sama bisa jadi orang yang berbeda.</Alert>
+          <div className="field">
+            <label className="field-label" htmlFor={id("fatherName")}>Nama ayah</label>
+            <input id={id("fatherName")} className="input" autoComplete="off" value={fatherName} onChange={(e) => { setFatherName(e.target.value); setConfirmNew(false); }} />
+            <span className="field-hint">Isi lalu tekan Simpan lagi untuk memeriksa ulang.</span>
+          </div>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {dups.map((c) => (
+              <li key={c.id}>
+                <Link href={`/orang/${c.id}`}>{c.fullName}</Link> <span className="muted">{c.nasab}{c.birthYear ? `, lahir ${c.birthYear}` : ""}{c.match === "match" ? " (nama ayah cocok)" : c.match === "different" ? " (ayah berbeda)" : ""}</span>
+              </li>
+            ))}
+          </ul>
+          <label className="check-row">
+            <input type="checkbox" checked={confirmNew} onChange={(e) => setConfirmNew(e.target.checked)} /> Bukan, ini orang baru
+          </label>
+        </section>
+      )}
 
       <div aria-live="polite" className="stack" style={{ gap: "0.5rem" }}>
         {error && <Alert tone="error">{error}</Alert>}

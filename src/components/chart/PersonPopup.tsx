@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Alert, Spinner, StatusBadge, buttonClass } from "@/components/ui/primitives";
 import type { Additions, Availability } from "@/lib/paths";
+import { prerequisiteFor } from "@/lib/relation-form";
 import { genderLabel } from "@/lib/ui";
 
 export type AddKind = "father" | "mother" | "spouse" | "child" | "sibling";
@@ -231,6 +232,16 @@ export function PersonPopup({ node, onClose, onAdd, renderAdd, startAtAdd }: Per
                         + {label}
                       </button>
                       {!a.allowed && a.reason && <span id={reasonId} className="popup-reason">{a.reason}</span>}
+                      {!a.allowed && (() => {
+                        const pre = prerequisiteFor(kind, node.gender, a.reason);
+                        const preKey = pre && ADD_BUTTONS.find((b) => b.kind === pre.kind)?.key;
+                        if (!pre || !preKey || !node.add![preKey].allowed) return null;
+                        return (
+                          <button type="button" className={buttonClass("primary", true)} onClick={() => press(pre.kind, node.add![preKey])}>
+                            {pre.label}
+                          </button>
+                        );
+                      })()}
                     </li>
                   );
                 })}
