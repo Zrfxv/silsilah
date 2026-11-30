@@ -1,0 +1,21 @@
+{
+  "id": "FEAT-001",
+  "type": "chore",
+  "description": "Confirm baseline is green before changes (existing project).",
+  "status": "completed",
+  "steps": [
+    "Run npx tsc --noEmit, npm test, npm run build in /projects/sandbox/silsilah and note results in findings."
+  ],
+  "acceptance_criteria": [
+    "tsc has no errors",
+    "npm test passes 282 tests",
+    "npm run build succeeds"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npm test",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "Baseline green before changes: tsc clean, 282 tests pass, npm run build succeeds."
+}

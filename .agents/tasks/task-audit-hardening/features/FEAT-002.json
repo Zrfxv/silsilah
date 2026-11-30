@@ -1,0 +1,32 @@
+{
+  "id": "FEAT-002",
+  "type": "fix",
+  "description": "Implement audit fixes F1 to F7 described in .agents/tasks/task-audit-hardening/findings.md (security headers, streaming upload limit, password-set rate limit per token, token invalidation, delete guards, email field and setup-mail UI for admins, rejection reason display), each with tests. Commit in logical commits on branch feat/silsilah-app (e.g. one commit per finding or per theme). No schema migration.",
+  "status": "completed",
+  "steps": [
+    "F1: next.config.ts headers() + tests in src/lib/__tests__/security-headers.test.ts",
+    "F2: new helper src/lib/body-limit.ts (readBodyLimited) used in src/app/api/persons/[id]/photo/route.ts POST + src/lib/__tests__/body-limit.test.ts",
+    "F3: src/app/api/password/set/route.ts rate limit keys + src/lib/__tests__/password-set-route.test.ts (mock consumeToken, call resetRateLimits between tests)",
+    "F4: src/lib/password-setup.ts consumeToken invalidates the user's other unused tokens in the same transaction + src/lib/__tests__/password-setup.test.ts with mocked prisma and bcryptjs",
+    "F5: src/lib/services/persons.ts deletePerson guards (children, own person, account) + tests in persons-service.test.ts",
+    "F6: relation-form.ts buildRelationPayload email; AddRelationForm canSetEmail input; FamilyChart canSetEmail prop; src/app/(app)/page.tsx and bagan/page.tsx pass canSetEmail={actor.role !== 'member'}; getPersonDetail hasAccount; SetupMailButton in src/app/(app)/orang/actions.tsx used in orang/[id]/page.tsx for admins with full access over the person (superadmin or family_admin of person.familyId); tests",
+    "F7: getPersonDetail rejection field and Alert in orang/[id]/page.tsx + tests",
+    "Run npx tsc --noEmit, npm test, npm run build; all must pass"
+  ],
+  "acceptance_criteria": [
+    "npm test passes with the new tests and each new test fails when its fix is reverted",
+    "npx tsc --noEmit and npm run build succeed",
+    "next.config.ts returns the listed security headers",
+    "Photo upload without Content-Length that exceeds 5 MB is rejected with 413 by readBodyLimited",
+    "deletePerson refuses people with children, the actor's own person, and account holders for non-superadmins",
+    "Chart add form shows the email input only when canSetEmail is true and the payload carries person.email",
+    "Rejected person page shows the reason"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npm test",
+    "npm run build"
+  ],
+  "blocked_reason": null,
+  "findings": "F1-F7 done in 5 commits. 309 tests pass (27 new), tsc and build clean. Each new test confirmed to fail when its fix is reverted (body-limit by disabling the limit, which hangs the stream test, counted as failure). Extra: server guard in insertPerson returning 403 when a member supplies an email (UI-only restriction was bypassable via API). SetupMailButton also covers resend for people who already have an account. persons-service fake extended (users, count, delete, verification.findFirst, include user/mother/fatherOf/motherOf). Add form render test uses react-dom/server in a .ts test."
+}

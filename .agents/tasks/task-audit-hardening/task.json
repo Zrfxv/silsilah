@@ -1,0 +1,11 @@
+{
+  "task_id": "task-audit-hardening",
+  "task_description": "Audit the Silsilah app (cara kerja, prosedur, fungsional, keamanan, UI/UX) with references to comparable genealogy apps, fix what fits the agreed plan with tests, and write docs/AUDIT.md in Indonesian.",
+  "status": "completed",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003"
+  ],
+  "blocked_reason": null
+}

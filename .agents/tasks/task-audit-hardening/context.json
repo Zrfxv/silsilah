@@ -1,0 +1,16 @@
+{
+  "project_type": "Next.js 16 App Router + TypeScript family tree app (Bahasa Indonesia UI), Prisma 6.19.3 on PostgreSQL, Auth.js v5 beta credentials login",
+  "language": "TypeScript",
+  "build_system": "npm; vitest; next build (output standalone); Docker multi-stage (Dockerfile, compose.yaml, compose.prod.yaml)",
+  "test_framework": "vitest, tests in src/lib/__tests__/*.test.ts; service tests use an in-memory Prisma fake (src/lib/__tests__/persons-service.test.ts) that mocks @/lib/db; route tests mock @/auth and next/server (see duplicates-route.test.ts)",
+  "build_command": "npx tsc --noEmit && npm run build",
+  "test_command": "npm test (baseline 282 tests passing)",
+  "verification_instructions": "npx tsc --noEmit; npm test; npm run build. Docker and PostgreSQL are NOT available in the sandbox so SQL (src/lib/tree.ts, src/lib/cycle.ts) and runtime/UI behaviour cannot be run. State this plainly in docs and give server verification steps.",
+  "snapshot_or_generated_files": null,
+  "setup_instructions": "node_modules already installed. npx prisma generate if the client is stale.",
+  "environment_constraints": "No Docker, no Postgres, no browser. Any schema migration must be non-destructive (prefer none). Never use em dashes in written content. All user facing text and docs in Indonesian.",
+  "contribution_requirements": "Commit on branch feat/silsilah-app in logical commits (conventional style: fix:, feat:, docs:, test:). Do not push. Do not add features outside the agreed plan without listing them as recommendations in docs/AUDIT.md.",
+  "key_patterns": "Pure policy in src/lib/policy.ts and src/lib/paths.ts; services in src/lib/services/*.ts throw ServiceError(status,msg,code); route handlers wrap with handle() from src/lib/services/common.ts; rate limiter src/lib/rate-limit.ts; photo helpers src/lib/photo.ts, photo-store.ts; chart client components in src/components/chart; relation form helpers in src/lib/relation-form.ts (pure, tested in relation-form.test.ts)",
+  "relevant_files": ["next.config.ts", "src/app/api/persons/[id]/photo/route.ts", "src/app/api/password/set/route.ts", "src/lib/password-setup.ts", "src/lib/services/persons.ts", "src/lib/relation-form.ts", "src/components/chart/AddRelationForm.tsx", "src/components/chart/FamilyChart.tsx", "src/app/(app)/page.tsx", "src/app/(app)/bagan/page.tsx", "src/app/(app)/orang/[id]/page.tsx", "src/app/(app)/orang/actions.tsx", "src/app/api/persons/[id]/setup-mail/route.ts", "src/lib/__tests__/persons-service.test.ts", "src/lib/__tests__/duplicates-route.test.ts", "README.md", "docs/DEPLOY.md"],
+  "directory_structure": "src/app (pages + api routes), src/components (ui, chart, layout, auth), src/lib (pure logic + services + __tests__), prisma (schema, migrations, seed), docs/DEPLOY.md, .agents/tasks (task state and earlier reports)"
+}
