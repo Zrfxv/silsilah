@@ -129,7 +129,7 @@ lalu hapus baris tersebut. Seed juga bisa dijalankan manual: `docker compose -f 
 
 ```
 docker compose -f compose.prod.yaml ps                 # app dan db: healthy/running
-curl -I http://localhost:3000/login                    # HTTP 200
+curl -I http://localhost:3000/login                    # HTTP 200, memuat header keamanan (X-Frame-Options, Content-Security-Policy, dst.)
 ss -tlnp | grep -E '3000|5432'                         # 3000 terbuka, 5432 tidak ada
 ```
 
@@ -207,7 +207,7 @@ docker compose -f compose.prod.yaml start app
    ```
    sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw delete allow 3000/tcp
    ```
-4. Ubah `.env`: `APP_URL=https://silsilah.contoh.com`, `AUTH_URL=https://silsilah.contoh.com`, dan `TRUST_PROXY=true` (Caddy menimpa `X-Forwarded-For`, sehingga pembatas login memakai IP klien asli).
+4. Ubah `.env`: `APP_URL=https://silsilah.contoh.com`, `AUTH_URL=https://silsilah.contoh.com`, dan `TRUST_PROXY=true` (Caddy menimpa `X-Forwarded-For`, sehingga pembatas login memakai IP klien asli). Tanpa langkah ini semua klien berbagi satu kunci pembatas, sehingga 10 login gagal pada satu email mengunci email itu bagi semua orang selama 15 menit. Setelah HTTPS aktif, pertimbangkan menambah header `Strict-Transport-Security` di Caddy.
 5. `docker compose -f compose.prod.yaml up -d`. Cookie otomatis memakai flag `Secure` karena URL berubah ke HTTPS. Pengguna perlu login ulang.
 6. Dengan domain, verifikasi domain pengirim di Resend agar email bisa dikirim ke semua alamat.
 

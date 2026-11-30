@@ -16,7 +16,8 @@ Aplikasi silsilah keluarga berbahasa Indonesia. Dibangun dengan Next.js (App Rou
 - Superadmin: membuat keluarga, menetapkan admin keluarga, menggabungkan data duplikat, dan melihat log audit (`/admin`, `/admin/audit`).
 - Admin keluarga: menginput kerabat dan memverifikasi data dalam keluarganya (`/keluarga`).
 - Foto untuk setiap orang (JPEG, PNG, atau WebP, maks 5 MB). Lihat bagian Foto di bawah.
-- Tidak ada registrasi publik. Akun dibuat saat orang ditambahkan dengan email, lalu pemilik akun menerima email untuk mengatur password.
+- Tidak ada registrasi publik. Superadmin dan admin keluarga dapat mengisi email saat menambah orang dari bagan, lalu pemilik akun menerima email untuk mengatur password. Anggota biasa tidak melihat kolom email (dan server menolaknya). Di halaman orang, admin dapat mengirim atau mengirim ulang tautan atur kata sandi lewat kartu "Akun login".
+- Header keamanan dikirim pada semua halaman (lihat `next.config.ts`). Hasil audit ada di [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Alur menambah orang
 
@@ -30,6 +31,7 @@ Aturan alur:
 - Pernikahan yang sudah berakhir (cerai atau wafat) tidak menghalangi pernikahan baru pasangan yang sama. Saudara kandung tidak bisa dijadikan pasangan. Anggota hanya dapat menghapus pernikahan dirinya atau orang tuanya; selebihnya admin atau pembuat data. Tombol "Ini orangnya, hubungkan" hanya muncul untuk orang yang boleh ditautkan.
 - Pasangan berjenis kelamin berlawanan dan langsung membuat data pernikahan. Bila seseorang memiliki ayah dan ibu tanpa data pernikahan, pernikahan dibuat otomatis.
 - Menghubungkan ke orang yang sudah ada hanya untuk orang buatan sendiri, kerabat langsung (diri sendiri, orang tua, anak, saudara), atau oleh admin. Penghubungan melewati pemeriksaan siklus, dan data terverifikasi yang diubah kembali ke status menunggu. Pasangan tidak boleh leluhur atau keturunan.
+- Menghapus orang ditolak bila orang itu masih punya anak (semua peran, termasuk superadmin), bila itu data diri sendiri, atau bila punya akun login dan pelaku bukan superadmin.
 - Mengganti nama menjalankan pemeriksaan nama kembar yang sama.
 - Admin mengikuti alur yang sama. Satu-satunya pengecualian adalah halaman "Akar pohon baru (admin)" (`/orang/baru`) untuk superadmin dan admin keluarga, yang membuat orang tanpa asal-usul.
 
@@ -143,6 +145,7 @@ Tes mencakup logika murni: nasab, kebijakan hak akses, pengecekan siklus, token,
 - Visibilitas: data yang belum terverifikasi hanya terlihat oleh orang yang boleh mengubah atau memverifikasinya. Relasi (ayah, ibu, anak, pasangan) pada API dan halaman detail hanya berisi id, nama, dan jenis kelamin, serta disaring dengan aturan yang sama. Pada bagan, orang yang belum terverifikasi dan tidak boleh dilihat pemanggil tetap muncul sebagai kartu anonim "(menunggu verifikasi)" agar struktur pohon utuh. Filter `verifiedOnly` hanya menyembunyikan kartu pada tampilan.
 - Verifikasi: pembuat, penyunting terakhir, dan siapa pun yang pernah mengajukan perubahan (riwayat `Verification` aksi `submit`) tidak dapat menyetujui data tersebut. Superadmin dikecualikan.
 - Pembatasan laju login dihitung hanya untuk percobaan gagal, per pasangan IP dan email (10 per 15 menit) ditambah batas longgar per email (100). Penghitung disimpan di memori proses; untuk beberapa instance gunakan penyimpanan bersama.
+- Pengaturan kata sandi dibatasi 10 percobaan per token dan 300 per IP dalam 15 menit. Memakai satu token menghabiskan token lain milik akun yang sama.
 - Mailpit di compose hanya terikat ke `127.0.0.1` karena kotak masuknya berisi tautan pengaturan kata sandi.
 - Anggota biasa tidak dapat mencatat pasangan atau menautkan orang tua kedua yang dibuat orang lain. Hal ini dilakukan admin keluarga atau superadmin (batasan yang disengaja, lihat catatan tinjauan).
 - Query SQL rekursif di `tree.ts` dan `cycle.ts` serta migrasi `20250102000000_person_updated_by` belum dijalankan di PostgreSQL 16 dalam lingkungan pengembangan ini. Jalankan `npx prisma migrate deploy` dan buka satu bagan sebelum rilis.
