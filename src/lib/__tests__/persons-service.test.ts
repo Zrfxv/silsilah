@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   persons: [] as Row[],
   marriages: [] as Row[],
   verifications: [] as Row[],
+  users: [] as Row[],
   audits: [] as Row[],
   seq: 0,
   /** Runs at the start of every transaction, to simulate a concurrent request. */
@@ -35,8 +36,16 @@ vi.mock("@/lib/db", () => {
       if (v && typeof v === "object" && "in" in v) return (v.in as unknown[]).includes(row[k]);
       return row[k] === v;
     });
-  const withFather = (p: Row, include?: Row) =>
-    include?.father ? { ...p, father: db.persons.find((x) => x.id === p.fatherId) ?? null } : { ...p };
+  const withFather = (p: Row, include?: Row) => {
+    const out: Row = include?.father ? { ...p, father: db.persons.find((x) => x.id === p.fatherId) ?? null } : { ...p };
+    if (include?.mother) out.mother = db.persons.find((x) => x.id === p.motherId) ?? null;
+    if (include?.fatherOf) out.fatherOf = db.persons.filter((x) => x.fatherId === p.id);
+    if (include?.motherOf) out.motherOf = db.persons.filter((x) => x.motherId === p.id);
+    if (include?.husbandIn) out.husbandIn = [];
+    if (include?.wifeIn) out.wifeIn = [];
+    if (include?.user) out.user = db.users.find((u) => u.personId === p.id) ?? null;
+    return out;
+  };
   const prisma: any = {
     person: {
       findUnique: async ({ where, include }: Row) => {
@@ -53,6 +62,10 @@ vi.mock("@/lib/db", () => {
         const row = db.persons.find((x) => x.id === where.id) as Row;
         Object.assign(row, data);
         return { ...row };
+      },
+      count: async ({ where }: Row) => db.persons.filter((p) => matches(p, where)).length,
+      delete: async ({ where }: Row) => {
+        db.persons = db.persons.filter((p) => p.id !== where.id);
       },
       create: async ({ data }: Row) => {
         const row = { photo: null, updatedBy: null, fatherId: null, motherId: null, ...data, id: `n${++db.seq}` };
@@ -73,9 +86,13 @@ vi.mock("@/lib/db", () => {
         db.marriages = db.marriages.filter((m) => m.id !== where.id);
       },
     },
-    user: { findUnique: async () => null, create: async () => ({ id: "unew" }) },
+    user: { findUnique: async ({ where }: Row) => db.users.find((u) => Object.entries(where).every(([k, v]) => u[k] === v)) ?? null, create: async () => ({ id: "unew" }) },
     family: { findUnique: async ({ where }: Row) => ({ id: where.id }) },
-    verification: { create: async ({ data }: Row) => void db.verifications.push(data) },
+    verification: {
+      create: async ({ data }: Row) => void db.verifications.push(data),
+      findFirst: async ({ where }: Row) =>
+        db.verifications.filter((v) => matches(v, where)).sort((a, b) => +b.createdAt - +a.createdAt)[0] ?? null,
+    },
     auditLog: { create: async ({ data }: Row) => void db.audits.push(data) },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       db.onTransaction?.();
@@ -93,7 +110,7 @@ vi.mock("@/lib/db", () => {
 });
 
 import type { Actor } from "../policy";
-import { addMarriage, addRelation, deleteMarriage, findDuplicateCandidates, markEdited, setParent, updatePerson } from "../services/persons";
+import { addMarriage, addRelation, deleteMarriage, deletePerson, getPersonDetail, findDuplicateCandidates, markEdited, setParent, updatePerson } from "../services/persons";
 import { ServiceError } from "../services/common";
 
 const actor: Actor = { userId: "u1", personId: "me", role: "member", adminFamilyIds: [] };
@@ -120,6 +137,7 @@ beforeEach(() => {
   db.seq = 0;
   db.onTransaction = null;
   db.verifications = [];
+  db.users = [];
   db.audits = [];
   db.marriages = [{ id: "mg", husbandId: "grandpa", wifeId: "grandma", status: "married" }];
   db.persons = [
@@ -340,5 +358,68 @@ describe("marriage rules", () => {
   it("rejects a sibling as spouse", async () => {
     db.persons.push(person("sis", { gender: "P", createdBy: "u1", fatherId: "dad" }));
     await fails(addMarriage(actor, "me", { spouseId: "sis", status: "married" } as any), 409);
+  });
+});
+
+describe("deletePerson guards", () => {
+  const admin: Actor = { userId: "ua", personId: "someoneElse", role: "family_admin", adminFamilyIds: ["f1"] };
+  const root: Actor = { userId: "us", personId: "rootPerson", role: "superadmin", adminFamilyIds: [] };
+
+  it("refuses a person who still has children, even for a superadmin", async () => {
+    const e = await fails(deletePerson(root, "dad"), 409);
+    expect(e.message).toContain("masih punya anak");
+    await fails(deletePerson(admin, "mom"), 409);
+    expect(byId("dad")).toBeTruthy();
+    expect(byId("me").fatherId).toBe("dad");
+  });
+
+  it("refuses to delete the actor's own person", async () => {
+    await fails(deletePerson({ ...admin, personId: "stranger" }, "stranger"), 409);
+    expect(byId("stranger")).toBeTruthy();
+  });
+
+  it("only lets a superadmin delete a person with a login account", async () => {
+    db.users = [{ id: "ux", personId: "stranger", email: "x@example.com" }];
+    await fails(deletePerson(admin, "stranger"), 403);
+    expect(byId("stranger")).toBeTruthy();
+    await deletePerson(root, "stranger");
+    expect(db.persons.some((p) => p.id === "stranger")).toBe(false);
+  });
+
+  it("deletes a childless person without an account", async () => {
+    await deletePerson(admin, "stranger");
+    expect(db.persons.some((p) => p.id === "stranger")).toBe(false);
+    expect(db.audits.some((a) => a.action === "person.delete")).toBe(true);
+  });
+});
+
+describe("getPersonDetail extras", () => {
+  const admin: Actor = { userId: "ua", personId: "someoneElse", role: "family_admin", adminFamilyIds: ["f1"] };
+
+  it("reports whether the person has an account without exposing the email", async () => {
+    db.users = [{ id: "ux", personId: "stranger", email: "secret@example.com" }];
+    const withAccount = await getPersonDetail(admin, "stranger");
+    expect(withAccount?.hasAccount).toBe(true);
+    expect(JSON.stringify(withAccount)).not.toContain("secret@example.com");
+    expect((await getPersonDetail(admin, "mom"))?.hasAccount).toBe(false);
+  });
+
+  it("shows the latest rejection reason to someone who can edit the record", async () => {
+    byId("me").status = "rejected";
+    db.verifications = [
+      { personId: "me", action: "reject", note: "lama", createdAt: new Date(1000) },
+      { personId: "me", action: "reject", note: "Tanggal lahir tidak cocok", createdAt: new Date(2000) },
+    ];
+    const detail = await getPersonDetail(actor, "me");
+    expect(detail?.rejection).toEqual({ note: "Tanggal lahir tidak cocok", at: new Date(2000) });
+  });
+
+  it("has no rejection for a verified record, or for someone who cannot edit it", async () => {
+    db.verifications = [{ personId: "me", action: "reject", note: "x", createdAt: new Date(1000) }];
+    expect((await getPersonDetail(actor, "me"))?.rejection).toBeNull();
+    byId("stranger").status = "rejected";
+    db.verifications = [{ personId: "stranger", action: "reject", note: "x", createdAt: new Date(1000) }];
+    // rejected records are hidden from people who cannot edit or verify them
+    expect(await getPersonDetail(actor, "stranger")).toBeNull();
   });
 });

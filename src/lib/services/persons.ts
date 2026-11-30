@@ -102,6 +102,8 @@ export async function getPersonDetail(actor: Actor, id: string) {
         motherOf: { select: relatedSelect },
         husbandIn: { select: { id: true, wife: { select: relatedSelect } } },
         wifeIn: { select: { id: true, husband: { select: relatedSelect } } },
+        // only the existence of an account is exposed, never the email
+        user: { select: { id: true } },
       },
     }),
     loadLinks(),
@@ -109,15 +111,27 @@ export async function getPersonDetail(actor: Actor, id: string) {
   if (!row) return null;
   const kin = kinshipOf(actor.personId, id, links);
   if (!canViewPerson(actor, row, kin)) return null;
-  const { father, mother, fatherOf, motherOf, husbandIn, wifeIn, ...own } = row;
+  const { father, mother, fatherOf, motherOf, husbandIn, wifeIn, user, ...own } = row;
   const see = (r: Parameters<typeof visibleRelated>[1]) => visibleRelated(actor, r, links);
   const spouses = [
     ...husbandIn.map((m) => ({ marriageId: m.id, person: see(m.wife) })),
     ...wifeIn.map((m) => ({ marriageId: m.id, person: see(m.husband) })),
   ].filter((s): s is { marriageId: string; person: NonNullable<typeof s.person> } => !!s.person);
   const children = (own.gender === "L" ? fatherOf : motherOf).map(see).filter((c): c is NonNullable<typeof c> => !!c);
+  // The reason a record was rejected is shown only to people who may edit it.
+  let rejection: { note: string | null; at: Date } | null = null;
+  if (own.status === "rejected" && canEditPerson(actor, own, kin)) {
+    const v = await prisma.verification.findFirst({
+      where: { personId: id, action: "reject" },
+      orderBy: { createdAt: "desc" },
+      select: { note: true, createdAt: true },
+    });
+    if (v) rejection = { note: v.note, at: v.createdAt };
+  }
   return {
     kin,
+    hasAccount: !!user,
+    rejection,
     person: redactPerson(actor, own, kin),
     father: see(father),
     mother: see(mother),
@@ -344,6 +358,15 @@ export async function resendPasswordSetup(actor: Actor, personId: string, email:
 export async function deletePerson(actor: Actor, id: string) {
   const person = await getPerson(id);
   if (!canDeletePerson(actor, person)) throw new ServiceError(403, "Tidak boleh menghapus data ini");
+  if (actor.personId === id) throw new ServiceError(409, "Anda tidak bisa menghapus data diri sendiri");
+  const children = await prisma.person.count({ where: { OR: [{ fatherId: id }, { motherId: id }] } });
+  if (children > 0) {
+    throw new ServiceError(409, "Orang ini masih punya anak. Gabungkan atau pindahkan anaknya dulu");
+  }
+  if (actor.role !== "superadmin") {
+    const account = await prisma.user.findUnique({ where: { personId: id }, select: { id: true } });
+    if (account) throw new ServiceError(403, "Orang ini punya akun login. Hanya superadmin yang boleh menghapusnya");
+  }
   await prisma.person.delete({ where: { id } });
   await deletePhotoFile(uploadDir(), person.photo);
   await audit(actor, "person.delete", "Person", id, { fullName: person.fullName });
