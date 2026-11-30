@@ -87,6 +87,7 @@ export interface FormFields {
   deathDate?: string;
   phone?: string;
   notes?: string;
+  email?: string;
 }
 
 export type DuplicateChoice =
@@ -124,7 +125,7 @@ export function buildRelationPayload(input: PayloadInput): RelationPayload {
   const person: Record<string, string> = { fullName: f.fullName.trim() };
   const gender = fixedGenderFor(input.kind, input.anchorGender) ?? f.gender;
   if (gender) person.gender = gender;
-  for (const k of ["birthDate", "deathDate", "phone", "notes"] as const) {
+  for (const k of ["birthDate", "deathDate", "phone", "notes", "email"] as const) {
     const v = f[k]?.trim();
     if (v) person[k] = v;
   }

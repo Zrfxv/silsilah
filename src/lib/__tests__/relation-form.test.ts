@@ -69,6 +69,16 @@ describe("buildRelationPayload", () => {
     const p = buildRelationPayload({ kind: "child", anchorGender: "P", fields, otherParentId: "h1", choice: { kind: "link", personId: "x" } });
     expect(p).toEqual({ type: "child", otherParentId: "h1", existingPersonId: "x" });
   });
+  it("sends the trimmed email only when filled", () => {
+    const withMail = buildRelationPayload({ kind: "child", anchorGender: "L", fields: { ...fields, gender: "L", email: " budi@example.com " }, choice: { kind: "none" } });
+    expect(withMail.person?.email).toBe("budi@example.com");
+    const blank = buildRelationPayload({ kind: "child", anchorGender: "L", fields: { ...fields, gender: "L", email: "  " }, choice: { kind: "none" } });
+    expect(blank.person).not.toHaveProperty("email");
+  });
+  it("link payload never carries an email", () => {
+    const p = buildRelationPayload({ kind: "spouse", anchorGender: "L", fields: { ...fields, email: "a@b.co" }, choice: { kind: "link", personId: "x" } });
+    expect(p).toEqual({ type: "spouse", existingPersonId: "x" });
+  });
   it("otherParentId only for children", () => {
     const p = buildRelationPayload({ kind: "spouse", anchorGender: "L", fields, otherParentId: "h1", choice: { kind: "none" } });
     expect(p.otherParentId).toBeUndefined();

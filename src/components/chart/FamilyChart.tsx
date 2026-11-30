@@ -30,10 +30,12 @@ export interface FamilyChartProps {
   onAdd?: (anchorId: string, kind: AddKind) => void;
   /** Extension point for the add form, rendered inside the popup. */
   renderAdd?: (ctx: AddSlotContext) => ReactNode;
+  /** Show the email input in the add form (admins only). */
+  canSetEmail?: boolean;
 }
 
 export function FamilyChart({
-  layout, actorPersonId, focusId, truncated, height = "70vh", showStartBanner, onAdd, renderAdd,
+  layout, actorPersonId, focusId, truncated, height = "70vh", showStartBanner, onAdd, renderAdd, canSetEmail,
 }: FamilyChartProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
@@ -377,7 +379,7 @@ export function FamilyChart({
           startAtAdd={startAtAdd}
           onClose={() => setOpenId(null)}
           onAdd={onAdd ? (kind) => onAdd(openNode.id, kind) : undefined}
-          renderAdd={renderAdd ?? ((ctx) => <AddRelationForm {...ctx} />)}
+          renderAdd={renderAdd ?? ((ctx) => <AddRelationForm {...ctx} canSetEmail={canSetEmail} />)}
         />
       )}
     </div>

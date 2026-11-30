@@ -54,3 +54,53 @@ export function DeleteButton({ personId }: { personId: string }) {
     </span>
   );
 }
+
+/** Sends the password setup link. Asks for an email first when the person has no account yet. */
+export function SetupMailButton({ personId, hasAccount }: { personId: string; hasAccount: boolean }) {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    const err = await call(`/api/persons/${personId}/setup-mail`, "POST", hasAccount ? {} : { email });
+    setBusy(false);
+    if (err) {
+      setMessage({ tone: "error", text: err });
+      return;
+    }
+    setMessage({ tone: "ok", text: "Tautan atur kata sandi sudah dikirim ke email pemilik." });
+    setEmail("");
+    router.refresh();
+  }
+  return (
+    <form onSubmit={onSubmit} className="stack" style={{ gap: "0.5rem" }}>
+      {!hasAccount && (
+        <div className="field">
+          <label className="field-label" htmlFor="setup-mail-email">Email pemilik</label>
+          <input
+            id="setup-mail-email"
+            className="input"
+            type="email"
+            required
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <p className="field-hint">Orang ini belum punya akun. Email ini akan dipakai untuk masuk.</p>
+        </div>
+      )}
+      <div className="button-row">
+        <Button type="submit" variant="secondary" pending={busy}>
+          {hasAccount ? "Kirim ulang tautan atur kata sandi" : "Kirim tautan atur kata sandi"}
+        </Button>
+      </div>
+      <div aria-live="polite">
+        {message?.tone === "error" && <span role="alert" className="field-error">{message.text}</span>}
+        {message?.tone === "ok" && <span className="field-hint">{message.text}</span>}
+      </div>
+    </form>
+  );
+}

@@ -33,7 +33,7 @@ export default async function BaganPenuh({ searchParams }: { searchParams: SP })
       {layout.nodes.length === 0 ? (
         <EmptyState title="Bagan kosong">Belum ada data yang dapat ditampilkan.</EmptyState>
       ) : (
-        <FamilyChart layout={layout} actorPersonId={actor.personId} focusId={actor.personId} truncated={whole.truncated} height="calc(100vh - 14rem)" />
+        <FamilyChart canSetEmail={actor.role !== "member"} layout={layout} actorPersonId={actor.personId} focusId={actor.personId} truncated={whole.truncated} height="calc(100vh - 14rem)" />
       )}
     </div>
   );

@@ -175,6 +175,8 @@ async function insertPerson(
   input: PersonInput,
   extra: Partial<Prisma.PersonUncheckedCreateInput> = {},
 ) {
+  // Ordinary members cannot create login accounts for others (it would let them verify their own data).
+  if (input.email && actor.role === "member") throw new ServiceError(403, "Hanya admin yang boleh mengisi email orang lain");
   const person = await tx.person.create({ data: newPersonData(actor, input, extra) });
   let userId: string | null = null;
   if (input.email) {

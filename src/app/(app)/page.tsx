@@ -80,7 +80,7 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
             {actor.role === "superadmin" && !all ? " Coba tampilkan semua orang." : ""}
           </p>
         ) : (
-          <FamilyChart layout={layout} actorPersonId={actor.personId} focusId={actor.personId} truncated={whole.truncated} showStartBanner={noParents} height="70vh" />
+          <FamilyChart canSetEmail={actor.role !== "member"} layout={layout} actorPersonId={actor.personId} focusId={actor.personId} truncated={whole.truncated} showStartBanner={noParents} height="70vh" />
         )}
       </Card>
 

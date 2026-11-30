@@ -423,3 +423,15 @@ describe("getPersonDetail extras", () => {
     expect(await getPersonDetail(actor, "stranger")).toBeNull();
   });
 });
+
+describe("email on new people", () => {
+  it("refuses an email from an ordinary member and creates nothing", async () => {
+    const before = db.persons.length;
+    const e = await fails(
+      addRelation(actor, "me", input("sibling", "Anak Baru", "L", { person: { fullName: "Anak Baru", gender: "L", email: "baru@example.com" } })),
+      403,
+    );
+    expect(e.message).toContain("admin");
+    expect(db.persons).toHaveLength(before);
+  });
+});

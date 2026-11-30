@@ -62,6 +62,8 @@ export interface AddSlotContext {
   back: () => void;
   /** Closes the whole popup. */
   close: () => void;
+  /** Admins may enter an email so the new person receives a password setup mail. */
+  canSetEmail?: boolean;
 }
 
 export interface PersonPopupProps {

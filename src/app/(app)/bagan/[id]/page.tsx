@@ -54,7 +54,7 @@ export default async function Bagan({ params, searchParams }: { params: Promise<
         <Button type="submit">Terapkan</Button>
       </form>
 
-      <FamilyChart layout={layout} actorPersonId={actor.personId} focusId={id} showStartBanner={startBanner} height="75vh" />
+      <FamilyChart canSetEmail={actor.role !== "member"} layout={layout} actorPersonId={actor.personId} focusId={id} showStartBanner={startBanner} height="75vh" />
     </div>
   );
 }

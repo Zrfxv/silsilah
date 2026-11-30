@@ -7,7 +7,7 @@ import { canAddRelation, canDeletePerson, canEditPerson, canSeeContact, canVerif
 import { getActor } from "@/lib/services/common";
 import { getPersonDetail } from "@/lib/services/persons";
 import { formatDate as fmt, genderLabel } from "@/lib/ui";
-import { DeleteButton, VerifyButtons } from "../actions";
+import { DeleteButton, SetupMailButton, VerifyButtons } from "../actions";
 import { PersonForm } from "../person-form";
 import { MarriageForm } from "./marriage-form";
 
@@ -39,11 +39,13 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
   const actor = await getActor();
   const detail = await getPersonDetail(actor, id);
   if (!detail) notFound();
-  const { person, kin, father, mother, children, spouses } = detail;
+  const { person, kin, father, mother, children, spouses, hasAccount, rejection } = detail;
   const showContact = canSeeContact(actor, person, kin);
   const nasab = computeNasab(person, father);
   const can = (r: "parent" | "sibling" | "child" | "spouse") => canAddRelation(actor, person, kin, r);
   const canEdit = canEditPerson(actor, person, kin);
+  const isFullAdmin =
+    actor.role === "superadmin" || (actor.role === "family_admin" && actor.adminFamilyIds.includes(person.familyId ?? ""));
   const canVerifyNow = person.status === "pending" && canVerify(actor, person, kin);
 
   return (
@@ -69,6 +71,12 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
           </div>
         )}
       </Card>
+
+      {person.status === "rejected" && rejection && (
+        <Alert tone="warning">
+          Data ini ditolak. Alasan: {rejection.note?.trim() || "tidak ada alasan yang dicatat"}.
+        </Alert>
+      )}
 
       <Card title="Data diri">
         <dl className="def-list">
@@ -112,6 +120,11 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
       </Card>
 
       <div className="no-print">
+        {isFullAdmin && (
+          <Card title="Akun login">
+            <SetupMailButton personId={id} hasAccount={hasAccount} />
+          </Card>
+        )}
         {canEdit && (
           <Disclosure title="Ubah data dan foto">
             {person.status === "verified" && actor.role !== "superadmin" && (

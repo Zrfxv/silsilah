@@ -37,7 +37,7 @@ async function uploadPhoto(personId: string, file: File): Promise<string | null>
 }
 
 /** Relation form shown inside the chart popup. Posts to /api/persons/[id]/relations. */
-export function AddRelationForm({ anchor, kind, back, close }: AddSlotContext) {
+export function AddRelationForm({ anchor, kind, back, close, canSetEmail = false }: AddSlotContext) {
   const router = useRouter();
   const uid = useId();
   const id = (n: string) => `${uid}-${n}`;
@@ -143,7 +143,7 @@ export function AddRelationForm({ anchor, kind, back, close }: AddSlotContext) {
       const payload = buildRelationPayload({
         kind,
         anchorGender: anchor.gender,
-        fields: { fullName, gender, birthDate: text("birthDate"), deathDate: text("deathDate"), phone: text("phone"), notes: text("notes") },
+        fields: { fullName, gender, birthDate: text("birthDate"), deathDate: text("deathDate"), phone: text("phone"), notes: text("notes"), email: canSetEmail ? text("email") : "" },
         otherParentId: otherParentId || null,
         fatherName,
         choice,
@@ -309,6 +309,13 @@ export function AddRelationForm({ anchor, kind, back, close }: AddSlotContext) {
               <input id={id("deathDate")} name="deathDate" type="date" className="input" />
             </div>
           </div>
+          {canSetEmail && (
+            <div className="field">
+              <label className="field-label" htmlFor={id("email")}>Email (opsional)</label>
+              <input id={id("email")} name="email" type="email" className="input" autoComplete="off" aria-describedby={id("email-hint")} />
+              <p className="field-hint" id={id("email-hint")}>Pemilik akan menerima email untuk mengatur kata sandi.</p>
+            </div>
+          )}
           <PhotoField name={fullName} />
         </>
       )}
