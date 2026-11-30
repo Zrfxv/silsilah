@@ -14,7 +14,7 @@ describe("security headers", () => {
     const all = (await rules()).find((r) => r.source === "/:path*");
     expect(valueOf(all, "X-Content-Type-Options")).toBe("nosniff");
     expect(valueOf(all, "X-Frame-Options")).toBe("DENY");
-    expect(valueOf(all, "Referrer-Policy")).toBe("no-referrer");
+    expect(valueOf(all, "Referrer-Policy")).toBe("same-origin");
     expect(valueOf(all, "Permissions-Policy")).toContain("camera=()");
     const csp = valueOf(all, "Content-Security-Policy") ?? "";
     expect(csp).toContain("frame-ancestors 'none'");

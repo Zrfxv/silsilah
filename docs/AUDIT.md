@@ -5,7 +5,7 @@ Audit mencakup cara kerja, prosedur, fungsional, keamanan, dan UI/UX. Setiap tem
 ## Ringkasan
 
 - Fondasinya sudah baik: tidak ada registrasi publik, hak akses dibaca dari database pada setiap permintaan, token atur kata sandi sekali pakai dan di-hash, foto divalidasi dan hanya dilayani ke orang yang berhak.
-- Tujuh temuan diperbaiki di cabang ini, masing-masing dengan tes otomatis (F1 sampai F7). Total tes naik dari 282 menjadi 309.
+- Tujuh temuan diperbaiki di cabang ini, logikanya diuji otomatis (F1 sampai F7). Total tes naik dari 282 menjadi 312. Bagian yang belum punya tes otomatis: tombol `SetupMailButton`, gerbang `isFullAdmin` pada halaman orang, dan penanganan multipart pada rute foto di server nyata (rute foto hanya diuji dengan layanan tiruan). Lihat bagian "Cakupan tes".
 - Sisanya ditunda dengan alasan tertulis (bagian "Temuan yang ditunda"). Sebagian besar membutuhkan infrastruktur (reverse proxy, pustaka gambar) atau PostgreSQL untuk diukur.
 - Semua perbaikan belum dicoba di server nyata. Lihat "Metode dan batasan" dan "Langkah verifikasi di server".
 
@@ -39,14 +39,20 @@ Pembanding yang disebut dari pengetahuan umum dan tidak dibuka ulang dalam audit
 | --- | --- | --- | --- |
 | F1 | sedang | Tidak ada header keamanan. | Diperbaiki |
 | F2 | sedang | Batas ukuran unggahan foto dicek setelah seluruh isi dibaca ke memori. Content-Length bisa dihilangkan dengan pengiriman chunked. | Diperbaiki |
-| F3 | sedang | `/api/password/set` memakai satu kunci per IP. Tanpa `TRUST_PROXY` semua klien berbagi kunci "direct", sehingga 20 percobaan siapa pun memblokir semua orang yang sedang mengatur kata sandi. | Diperbaiki |
+| F3 | sedang | `/api/password/set` memakai satu kunci per IP. Tanpa `TRUST_PROXY` semua klien berbagi kunci "direct", sehingga 20 percobaan siapa pun memblokir semua orang yang sedang mengatur kata sandi. | Diperbaiki sebagian (sisa risiko di bawah) |
 | F4 | rendah | Setelah kata sandi diatur, tautan lain milik akun yang sama (hasil kirim ulang) masih berlaku. | Diperbaiki |
 
-**F1.** `next.config.ts` kini mengirim `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (token atur kata sandi ada di URL), `Permissions-Policy` yang mematikan kamera, mikrofon, dan lokasi, serta `Content-Security-Policy` hanya dengan `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`. `script-src` sengaja tidak diisi agar skrip Next tidak rusak. HSTS tidak dikirim karena aplikasi berjalan lewat HTTP. Halaman `/atur-password/*` memakai `Cache-Control: no-store`.
+**F1.** `next.config.ts` kini mengirim `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` (token atur kata sandi ada di URL, jadi tidak dikirim ke situs lain; `no-referrer` tidak dipakai karena menurut spesifikasi Fetch, POST non-CORS seperti form Server Action sebelum hidrasi akan mengirim `Origin: null`, yang dapat ditolak Next.js dan merusak login), `Permissions-Policy` yang mematikan kamera, mikrofon, dan lokasi, serta `Content-Security-Policy` hanya dengan `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`. `script-src` sengaja tidak diisi agar skrip Next tidak rusak. HSTS tidak dikirim karena aplikasi berjalan lewat HTTP. Halaman `/atur-password/*` memakai `Cache-Control: no-store`.
 
 **F2.** Fungsi `readBodyLimited` (`src/lib/body-limit.ts`) membaca isi permintaan lewat reader dan berhenti serta menolak dengan 413 begitu melewati batas, dengan atau tanpa Content-Length. `POST /api/persons/[id]/photo` memakainya, lalu membangun `formData` dari byte yang sudah dibatasi.
 
 **F3.** Kunci per token (`pwset:token:<hash 16 karakter>`, maks 10 per 15 menit) ditambah kunci IP longgar (maks 300 per 15 menit). Token yang dipakai menebak tidak lagi memblokir orang lain.
+
+Sisa risiko F3: tanpa `TRUST_PROXY`, semua klien berbagi kunci IP "direct". Penyerang yang mengirim 300 permintaan sampah dapat menghabiskan kunci itu sehingga semua orang menerima 429 selama 15 menit. Penanganannya adalah memasang reverse proxy dan mengatur `TRUST_PROXY=true` (lihat DEPLOY.md) agar kunci IP sesuai alamat klien sebenarnya.
+
+**Cakupan tes.** Belum ada tes otomatis untuk: `SetupMailButton` (isi permintaan `{}` atau `{ email }`), gerbang `isFullAdmin` pada `orang/[id]/page.tsx`, dan penerusan `canSetEmail` lewat `FamilyChart`. Rute foto hanya diuji dengan `getActor` dan `savePersonPhoto` tiruan (413 tanpa Content-Length, 400 tanpa berkas); unggahan multipart nyata dari browser harus dicoba di server.
+
+**Ditunda: penghapusan orang tidak atomik.** Penghitungan anak dan `delete` di `deletePerson` berjalan sebagai pernyataan terpisah. Anak yang ditambahkan di antaranya menjadi tanpa orang tua (FK `SetNull`, tidak ada data hilang). Risikonya rendah untuk aplikasi keluarga kecil dan tidak bisa diuji tanpa PostgreSQL, sehingga ditunda.
 
 **F4.** `consumeToken` menandai semua token akun yang belum terpakai sebagai terpakai dalam transaksi yang sama.
 
