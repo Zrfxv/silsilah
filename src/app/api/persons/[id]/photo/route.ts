@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BodyTooLargeError, readBodyLimited } from "@/lib/body-limit";
 import { MAX_PHOTO_BYTES, photoMimeFromName } from "@/lib/photo";
 import { ServiceError, getActor, handle } from "@/lib/services/common";
 import { readPersonPhoto, removePersonPhoto, savePersonPhoto } from "@/lib/services/photos";
@@ -36,9 +37,14 @@ export function POST(req: Request, { params }: Ctx) {
   return handle(async () => {
     const actor = await getActor();
     const { id } = await params;
-    const length = Number(req.headers.get("content-length"));
-    if (Number.isFinite(length) && length > MAX_BODY_BYTES) throw new ServiceError(413, "Ukuran foto maksimal 5 MB");
-    const form = await req.formData().catch(() => null);
+    const bytes = await readBodyLimited(req, MAX_BODY_BYTES).catch((e: unknown) => {
+      if (e instanceof BodyTooLargeError) throw new ServiceError(413, "Ukuran foto maksimal 5 MB");
+      throw new ServiceError(400, "Berkas foto wajib diisi");
+    });
+    const contentType = req.headers.get("content-type") ?? "";
+    const form = await new Response(bytes as BodyInit, { headers: { "content-type": contentType } })
+      .formData()
+      .catch(() => null);
     const file = form?.get("photo");
     if (!(file instanceof File)) throw new ServiceError(400, "Berkas foto wajib diisi");
     if (file.size > MAX_PHOTO_BYTES) throw new ServiceError(413, "Ukuran foto maksimal 5 MB");
