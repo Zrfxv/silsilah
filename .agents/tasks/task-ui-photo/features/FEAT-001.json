@@ -1,0 +1,20 @@
+{
+ "id": "FEAT-001",
+ "type": "chore",
+ "description": "Baseline: install dependencies and confirm tsc, tests, build are green before changes.",
+ "status": "completed",
+ "steps": [
+  "Run npm ci (or npm install) in /projects/sandbox/silsilah",
+  "Run npx prisma generate, npx tsc --noEmit, npm test, npm run build and record results in findings"
+ ],
+ "acceptance_criteria": [
+  "tsc passes, 65 tests pass, build succeeds (or pre-existing failures documented in findings)"
+ ],
+ "verification": [
+  "npx tsc --noEmit",
+  "npm test",
+  "npm run build"
+ ],
+ "blocked_reason": null,
+ "findings": "npm ci ok; prisma generate ok; tsc clean; 65 tests pass; next build succeeds. No Docker/Postgres in sandbox."
+}

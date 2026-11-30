@@ -1,0 +1,30 @@
+{
+  "id": "FEAT-005",
+  "type": "feat",
+  "description": "Add-from-chart flow: relation form inside the popup with duplicate detection UI, spouse and child flows, path guidance, photo-failure safety, admin root exception, docs and conflict report. Depends on FEAT-002, FEAT-004. Implements sections B, D, E, E2 in the UI and docs.",
+  "status": "completed",
+  "steps": [
+    "Refactor src/app/(app)/orang/person-form.tsx (or create src/components/chart/AddRelationForm.tsx reusing PhotoField and Alert) so one form supports relation kinds: father, mother (type parent with fixed gender), spouse (fixed opposite gender), child (with 'Ibu/Ayah satunya' select from the anchor's spouses, default when exactly one, optional for a female anchor, required for a male anchor), sibling. Posts to /api/persons/[id]/relations with the schema from FEAT-002.",
+    "Duplicate UX per design E: debounced check against GET /api/persons/duplicates while typing the name and again on submit when the server answers 409 DUPLICATE_CANDIDATES. Show the father-name question, candidate list, 'Ini orangnya, hubungkan' (existingPersonId) and 'Bukan, ini orang baru' (confirmNew). When the relation already fixes the father's name do not ask, pass it. Linking errors (403 canLinkExisting, 409 cycle) are shown inline.",
+    "Photo safety: after a successful save never POST again; if photo upload fails show 'Orang tersimpan, tetapi foto gagal diunggah' with 'Coba unggah foto lagi' bound to the new person id, and a 'Selesai' button that closes the popup. On success call router.refresh() so the chart updates and the popup returns to the node info for the anchor.",
+    "Wire PersonPopup onAdd(kind) to open the form in the popup (step 2), with a back button, and the '+' quick buttons on the focused node to open it directly. Use node.add reasons as path guidance and, when a path is blocked, offer the prerequisite action as a button ('Tambah ayah dulu').",
+    "src/app/(app)/orang/baru/page.tsx and its form: label as 'Akar pohon baru (admin)', explain that normal additions are done from the chart, and run the duplicate flow too. Link the relation forms on src/app/(app)/orang/[id]/page.tsx to the chart flow or keep them working with the new schema (spouse via marriage-form.tsx must still work for admins).",
+    "README.md: update Fitur (bagan with marriage link, children under mother, siblings, popup, beranda chart with search, add-from-chart path, duplicate detection) and add a section 'Alur menambah orang' with the member matrix and the uncle example; docs/DEPLOY.md only if behaviour there changes (probably not). Write .agents/tasks/task-chart-flow/report.md: rule conflicts with earlier role limits and how each was resolved (member spouse and second parent now allowed, grandparent child for uncles, sibling placeholders removed, canLinkExisting relaxed for verified same-family persons, createPerson restricted to the root exception, father-only children fallback), unrunnable items (SQL, runtime) and server verification steps.",
+    "Tests: pure tests for any new pure logic (e.g. src/lib/relation-form.ts building the payload from form state and mapping server errors; tests in src/lib/__tests__/relation-form.test.ts)."
+  ],
+  "acceptance_criteria": [
+    "From the popup of a node a user can open add forms for father, mother, spouse, child, sibling according to node.add; blocked paths show reasons",
+    "Typing an existing name shows the father-name question and candidates before submit; choosing a candidate links instead of creating; choosing new sets confirmNew",
+    "A failed photo upload after save cannot create a second person",
+    "README documents behaviour and report.md lists every rule conflict and server verification steps",
+    "npm test, tsc, next build pass"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npm test",
+    "npm run build",
+    "Manual (server only): follow the uncle scenario with a fresh member account: add parents, grandparents, then child of grandfather"
+  ],
+  "blocked_reason": null,
+  "findings": "Verified: npx tsc --noEmit clean, npm test 246 pass (230 + 16 new in relation-form.test.ts), npm run build OK. NOT run (no Postgres/Docker/browser): any runtime UI or API path (add form, debounced duplicate check, 409 handling, photo retry, router.refresh), see report.md for server steps (uncle scenario with a fresh member account).\nImplemented: src/lib/relation-form.ts (pure: payload builder, fixed gender/father name, child other-parent rule, error mapping, submit block, prerequisite buttons); src/components/chart/AddRelationForm.tsx (used as default renderAdd in FamilyChart, so server pages need no function props); PersonPopup shows prerequisite buttons ('Tambah ayah dulu', 'Tambah istri dulu') next to blocked reasons; person-form.tsx gained a root duplicate flow (father-name question, candidate links, 'Bukan, ini orang baru' checkbox -> confirmNew); /orang/baru relabelled 'Akar pohon baru (admin)'; /orang/[id] relation forms replaced by a pointer to the chart, MarriageForm kept; README (Fitur, 'Alur menambah orang'); report.md.\nDeviations: (1) child other-parent select is built from the anchor's marriages (GET /api/persons/[id] spouses); co-parents known only through shared children are not listed, so a male anchor with no marriage row sends no otherParentId and the server defaults when exactly one co-parent exists. (2) On a link choice no photo is uploaded. (3) A network error after POST asks the user to reload and check the chart rather than retrying, to avoid a second person. (4) Root form 'link existing' is not offered (no anchor); candidates link to their profile. (5) PersonForm relationType prop is now unused by pages but kept. (6) docs/DEPLOY.md unchanged."
+}

@@ -1,0 +1,11 @@
+{
+ "task_id": "task-ui-photo",
+ "task_description": "Apply the green design system to all pages with responsive navbar and polished family chart; add authenticated person photo upload, storage on persistent Docker volume, avatars everywhere, tests and docs",
+ "status": "pending",
+ "feature_order": [
+  "FEAT-001",
+  "FEAT-002",
+  "FEAT-003"
+ ],
+ "blocked_reason": null
+}

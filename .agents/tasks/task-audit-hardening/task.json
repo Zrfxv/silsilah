@@ -1,0 +1,18 @@
+{
+  "task_id": "task-audit-hardening",
+  "task_description": "Audit the Silsilah app (cara kerja, prosedur, fungsional, keamanan, UI/UX) with references to comparable genealogy apps, fix what fits the agreed plan with tests, and write docs/AUDIT.md in Indonesian.",
+  "status": "completed",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003"
+  ],
+  "blocked_reason": null,
+  "verification": {
+    "build": "pass",
+    "tests": "pass",
+    "test_quality": "pass",
+    "docker_build": "skipped",
+    "summary": "tsc, 312 tests and next build pass. No Docker/Postgres/browser in sandbox. Review v1 APPROVED, follow-up issues addressed."
+  }
+}

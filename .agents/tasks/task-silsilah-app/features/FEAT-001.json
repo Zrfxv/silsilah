@@ -1,0 +1,31 @@
+{
+ "id": "FEAT-001",
+ "type": "feat",
+ "description": "Scaffold project, Prisma schema/migration/seed, Auth.js credentials login, roles, password-setup email flow, Docker/compose, env.",
+ "status": "completed",
+ "steps": [
+  "Create Next.js (App Router, TS, src dir) project in repo root; add prisma, @prisma/client, next-auth (Auth.js) credentials, bcryptjs, zod, nodemailer (SMTP) with optional Resend via MAIL_PROVIDER env, vitest.",
+  "prisma/schema.prisma: Person(id, fullName, gender L/P, birthDate, deathDate, phone, photo, notes, fatherId, motherId, familyId, status draft|pending|verified|rejected, createdBy, verifiedBy, verifiedAt), User(personId unique, email unique, passwordHash, role superadmin|family_admin|member, emailVerifiedAt, passwordSetAt), PasswordToken(hashed token, expiresAt ~48h, usedAt), Marriage(husbandId, wifeId, startDate, endDate, status; multiple allowed), Family, FamilyAdmin, Verification, AuditLog. Indexes on fatherId, motherId, familyId.",
+  "Generate initial migration SQL under prisma/migrations (use migrate diff if no DB).",
+  "prisma/seed.ts: seed superadmin from SEED_SUPERADMIN_EMAIL/PASSWORD/NAME env.",
+  "Auth.js credentials login (no public registration), session carrying userId, personId, role; login page in Bahasa Indonesia; middleware protecting app pages.",
+  "Password setup: src/lib/tokens.ts creates random token, stores sha256 hash, 48h expiry, single use; src/lib/mail.ts sends email (Mailpit SMTP in dev); pages /atur-password/[token] and API to set password.",
+  "Dockerfile (multi-stage, Next standalone, runs prisma migrate deploy on start), compose.yaml (app, postgres with healthcheck and volume, mailpit), .env.example; compatible with podman compose.",
+  "Unit tests for token generation/expiry logic."
+ ],
+ "acceptance_criteria": [
+  "npx prisma validate passes",
+  "npx tsc --noEmit passes",
+  "npm test passes",
+  "npm run build passes",
+  "compose.yaml defines app, db, mailpit services"
+ ],
+ "verification": [
+  "npx prisma validate && npx prisma generate",
+  "npx tsc --noEmit",
+  "npm test",
+  "npm run build"
+ ],
+ "blocked_reason": null,
+ "findings": "Verified: prisma validate/generate, tsc, npm test (4 pass), npm run build all pass. Not verified: DB migrate/seed, docker build, login flow (no DB/daemon). Versions pinned: next 16.4.6, next-auth 5.0.0-beta.32, prisma and @prisma/client 6.19.3 (7/8 need prisma.config + adapters), typescript 5.9, bcryptjs 3 (bundled types), zod 4, vitest 5. Prisma needs DATABASE_URL even for validate: copy .env.example to .env (gitignored). Migration SQL generated via migrate diff in prisma/migrations/20250101000000_init. Next 16 reports middleware.ts as 'Proxy (Middleware)' but it works. Global git ignore lists .agents/, so .gitignore has '!.agents/'. Session carries userId, personId, role (src/auth.config.ts, src/types/next-auth.d.ts). Helpers: src/lib/password-setup.ts sendPasswordSetup(userId) creates token and emails the link; use it when admins create users. Seed: prisma db seed (tsx). Paths: src/lib/db.ts exports prisma. Note: execute_bash wrapper refused a long heredoc command containing 'dev'; use fs_write for files."
+}

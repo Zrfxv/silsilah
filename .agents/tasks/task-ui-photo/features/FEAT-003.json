@@ -1,0 +1,32 @@
+{
+ "id": "FEAT-003",
+ "type": "feat",
+ "description": "Apply the shared design system to every page, add photo UI everywhere a person appears, polish family chart. Builds on FEAT-002 photo helpers.",
+ "status": "completed",
+ "steps": [
+  "Extend src/app/globals.css (keep existing login tokens and classes) with design tokens and shared classes: app shell, navbar, container, page header, card, button variants (primary, secondary, danger, ghost, sm), table (responsive: horizontal scroll or stacked on mobile), badge variants for draft, pending, verified, rejected, alert/inline feedback, empty state, skeleton/spinner, form field, avatar sizes (sm, md, lg, xl) and prefers-reduced-motion. No new dependencies.",
+  "Create shared components under src/components/ui: Button (with pending spinner), Badge (StatusBadge mapped to Indonesian labels), Card, PageHeader, EmptyState, Alert, Avatar (image from /api/persons/<id>/photo with initials fallback from fullName and deterministic color, alt text, onError fallback), Toast or inline feedback (small client component driven by useActionState results or search param flash), SubmitButton using useFormStatus, and PhotoField client component (file input, accept image/jpeg,image/png,image/webp, client-side type and 5 MB check for fast feedback, object URL preview, 'Hapus foto' toggle, current photo shown on edit, accessible labels and aria-live errors).",
+  "Create src/components/layout/AppShell.tsx and Navbar (responsive: collapses to a menu button on mobile using a details/summary or small client toggle, links Beranda, Orang, Keluarga, Verifikasi, Admin per role, shows current user name with Avatar, role badge, and logout form). Use it from src/app/layout.tsx or a route group so login and atur-password pages keep their centered auth layout without the navbar. Add src/app/loading.tsx and src/app/error.tsx and not-found.tsx in Indonesian.",
+  "Restyle each page using the shared components, keeping all behavior and authorization: src/app/page.tsx (dashboard with stat cards and quick actions), src/app/orang/page.tsx (searchable list or table with avatars, status badges, empty state), src/app/orang/baru/page.tsx and src/app/orang/person-form.tsx (sections, labeled fields, PhotoField, inline validation errors, pending state), src/app/orang/[id]/page.tsx and marriage-form.tsx (profile header with large avatar, status badge, relation cards with avatars, actions as buttons, edit form with PhotoField), src/app/verifikasi/page.tsx (queue cards with avatar, status, approve/reject buttons), src/app/keluarga/page.tsx, src/app/admin/page.tsx and forms.tsx, src/app/admin/audit/page.tsx (table with badges, responsive).",
+  "Wire photo upload into create and edit: the person form submits the file with the form (multipart) through the server action in src/app/orang/actions.tsx which calls the FEAT-002 service after the person is created or updated; handle remove flag; surface Indonesian errors from validation inline; on create, a failed photo must not lose the person (show warning and link to edit).",
+  "Family chart src/app/bagan/[id]/page.tsx: polish presentation: node cards with Avatar, name, life years, status badge, gender accent color, spouse connectors, clear generation spacing, horizontally scrollable container with sensible mobile behavior, legend, link to person detail, focus and hover states, print-friendly CSS. Keep the data source and visibility behavior unchanged.",
+  "Accessibility and responsive pass: visible focus rings, labels tied to inputs, aria-live for feedback, semantic headings, contrast of badges at least AA, tap targets at least 40px, check layout at 360px width by CSS review.",
+  "Add small tests for pure UI helpers (initials function, status label and badge mapping, avatar color hash) in src/lib/__tests__/ui.test.ts, placing helpers in src/lib/ui.ts."
+ ],
+ "acceptance_criteria": [
+  "Every authenticated page uses the shared shell with responsive navbar showing user name, role and logout; login and password pages unchanged in look",
+  "Person create and edit forms offer photo upload with preview and removal",
+  "Avatars with initials fallback appear in person list, detail, relations, chart nodes and verification queue",
+  "Status badges render for draft, pending, verified, rejected",
+  "Empty states and loading/error states exist",
+  "npx tsc --noEmit, npm test and npm run build all pass"
+ ],
+ "verification": [
+  "npx tsc --noEmit",
+  "npm test",
+  "npm run build",
+  "Grep that no page still uses unstyled raw tables or default buttons (review only)"
+ ],
+ "blocked_reason": null,
+ "findings": "tsc clean, 94 tests pass (88 + 6 new in ui.test.ts), next build ok. Authenticated pages moved into route group src/app/(app) with layout (AppShell + responsive Navbar, user name/avatar/role/logout); login and atur-password untouched. Added loading/error/not-found, src/components/ui (primitives, Button/SubmitButton, Avatar, PhotoField), src/components/layout, src/lib/ui.ts. Photo upload is client-side: PersonForm saves the person via JSON then POSTs/DELETEs /api/persons/<id>/photo; photo failure shows a warning with link and never loses the person (no bodySizeLimit change). photoUrl and MAX_PHOTO_BYTES moved to src/lib/photo-client.ts (re-exported from photo.ts) so client components avoid node imports. NODE_H in graph.ts raised 64 to 72 for avatar nodes. Chart nodes show no life years because GraphNode has no dates. Not verified at runtime (no Postgres/browser); no eslint config exists in repo."
+}

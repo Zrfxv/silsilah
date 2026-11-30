@@ -1,0 +1,24 @@
+{
+  "id": "FEAT-003",
+  "type": "docs",
+  "description": "Write docs/AUDIT.md in Indonesian (audit report) and link it from README.md. Also update README/DEPLOY.md sections affected by F1 to F7 (email field for admins, setup-mail button, delete rules, headers, TRUST_PROXY/reverse proxy advice).",
+  "status": "completed",
+  "steps": [
+    "Create docs/AUDIT.md using findings.md as the source: sections Ringkasan, Metode dan batasan (no Docker/Postgres/browser in sandbox, so SQL and runtime are not executed), Referensi, Temuan menurut kategori (Cara kerja/prosedur, Fungsional, Keamanan, UI/UX) each with severity (tinggi/sedang/rendah), status (diperbaiki/ditunda) and reason, Yang sudah sesuai, Rekomendasi di luar rencana (clearly flagged), Langkah verifikasi di server",
+    "Referensi (cite as markdown links): GEDCOM 7 spec https://gedcom.io/specifications/FamilySearchGEDCOMv7.html (fetched; model of person/family records and DATE handling); Gramps Web permission roles https://www.gramps-project.org/wiki/index.php/Gramps_Web (fetched: roles Owner/Editor/Contributor/Member/Guest, account creation by owner or self-registration with approval, HTTPS needed); OWASP Forgot Password Cheat Sheet https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html (fetched: uniform message, single-use expiring tokens, per-account rate limit, invalidate outstanding links); OWASP File Upload Cheat Sheet https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html (fetched: size limit, validate type not header, random names, strip metadata via re-encode, authorize). Mention webtrees, FamilySearch Family Tree, Ancestry, MyHeritage, Geni, family-chart as comparison points only as general knowledge NOT re-fetched in this audit (pages could not be fetched), without specific claims beyond: webtrees/Gramps have role based editing with moderation, FamilySearch hides living people's details, Geni/MyHeritage have invitation based membership.",
+    "Server verification steps: docker compose -f compose.prod.yaml up -d --build; login; curl -I to check headers; upload a >5 MB photo with chunked encoding (curl -H 'Transfer-Encoding: chunked' -T big.jpg) expecting 413; delete a person with children expecting 409; create a person with email from /orang/baru and check mail arrives; reject a person and see reason; ls -ln of uploads volume and prisma migrate deploy as user node",
+    "Link docs/AUDIT.md from README.md and update README rules (delete rules, email for admins) in Indonesian. No em dashes anywhere."
+  ],
+  "acceptance_criteria": [
+    "docs/AUDIT.md exists, is Indonesian, has all sections and each finding states fixed or deferred with reason",
+    "README links to it",
+    "No em dash characters in new docs"
+  ],
+  "verification": [
+    "npx tsc --noEmit",
+    "npm test",
+    "grep -c '—' docs/AUDIT.md returns 0"
+  ],
+  "blocked_reason": null,
+  "findings": "docs/AUDIT.md written in Indonesian (all required sections, severity and status per finding, only fetched sources cited as read). README and DEPLOY.md updated. No em dashes. Nothing runtime verified (no Docker/Postgres/browser)."
+}
