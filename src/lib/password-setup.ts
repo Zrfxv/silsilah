@@ -43,6 +43,11 @@ export async function consumeToken(token: string, password: string): Promise<Tok
       where: { id: record.userId },
       data: { passwordHash, passwordSetAt: now, emailVerifiedAt: now },
     });
+    // a resent link must not stay usable once the password is set
+    await tx.passwordToken.updateMany({
+      where: { userId: record.userId, usedAt: null },
+      data: { usedAt: now },
+    });
   }).catch((e: unknown) => {
     if (e instanceof Error && e.message === "TOKEN_USED") return;
     throw e;
